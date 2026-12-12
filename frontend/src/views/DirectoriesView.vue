@@ -8,16 +8,6 @@ import { useDshBackup } from '@/composables/useDshBackup'
 import { uiErrText, useI18n } from '@/composables/useI18n'
 import { api } from '@/serverapi'
 import { trimAppReady } from '@/utils/trimApp'
-import { fnosAppNeedsWebDirectoryAuth } from '@/utils/fnosApp'
-import {
-  buildFnosAuthURL,
-  fnosAuthReturnURL,
-  readFnosAuthReturn,
-  rememberFnosAuthState,
-  stripFnosAuthReturn,
-  takeFnosAuthState,
-} from '@/utils/fnosAuth'
-import { randomId } from '@/utils/randomId'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import BackupDialog from '@/components/directories/BackupDialog.vue'
 import RestoreDialog from '@/components/directories/RestoreDialog.vue'
@@ -31,11 +21,6 @@ const toast = useToastStore()
 const { t } = useI18n()
 // 只观察备份是否在跑（页头小转圈）；进度/结果在 BackupDialog 内部。
 const { running: backupRunning, sync: syncBackup } = useDshBackup()
-
-// 飞牛 App 内置 WebView 的目录授权按版本分流（见 openPicker）：
-// 1.38.0 之前 App 的宿主桥接 pickUserFile 会按共享授权处理并报鉴权异常，改走平台的
-// 网页授权页（同窗口跳过去，选完由平台整页跳回本页，结果参数由 handleFnosAuthReturn
-// 解析）；1.38.0 起官方修复，直接用原生选择器。
 
 // 宿主 SDK（@trimjs/web-app）是 utils/trimApp.ts 里的单例，且在页面加载时（main.ts）
 // 就已开始握手 —— 不能在这里 new：宿主桌面的握手监听只保留 60 秒，等本页挂载再握手，
@@ -97,40 +82,11 @@ onMounted(() => {
   // 后端可能正在跑一次备份（例如本页在上一次备份途中被刷新）：同步一次状态，
   // 页头转圈能接上；没有备份在跑时这次同步没有副作用。
   syncBackup()
-  // 飞牛网页授权（App 内「独立 Web」通路）会整页跳回本页并带上结果参数：
-  // 先消费结果（toast + 清地址栏），再照常拉列表。
-  handleFnosAuthReturn()
   store.load()
   loadHomeInfo()
   loadBackupDir()
   window.addEventListener('message', handleAuthCallback)
 })
-
-// 解析平台授权页带回的 status / state / path。
-// 失败（state 对不上）时只提示、不当作授权成功 —— 同窗口回跳时 sessionStorage 里的
-// state 一定还在，对不上说明不是本次点击发起的授权。
-function handleFnosAuthReturn() {
-  const result = readFnosAuthReturn()
-  if (!result) return
-
-  const expected = takeFnosAuthState()
-  stripFnosAuthReturn()
-
-  if (expected && result.state !== expected) {
-    toast.show(t('directory_auth_failed'), 'error')
-    return
-  }
-
-  if (result.status === 'success') {
-    toast.show(t('directory_auth_success'), 'success')
-    return
-  }
-  if (result.status === 'cancel' || result.error === 'access_denied') {
-    toast.show(t('directory_auth_cancel'), 'info')
-    return
-  }
-  toast.show(t('directory_auth_failed'), 'error')
-}
 
 function handleAuthCallback(event: MessageEvent) {
   if (event.origin !== window.location.origin) return
@@ -152,42 +108,7 @@ function handleAuthCallback(event: MessageEvent) {
   toast.show(t('directory_auth_updated'), 'success')
 }
 
-// 飞牛 App（1.38.0 之前）：把内置 WebView 当作「独立 Web」，打开平台的目录授权页。
-// 授权完成后平台整页跳回本页，结果由 onMounted 里的 handleFnosAuthReturn 消费。
-async function startFnosAppAuth() {
-  let appName = settings.runtime?.appName || ''
-  if (!appName) {
-    await settings.load()
-    appName = settings.runtime?.appName || ''
-  }
-  if (!appName) {
-    toast.show(t('directory_appid_missing'), 'error')
-    return
-  }
-
-  const state = randomId()
-  rememberFnosAuthState(state)
-  const url = buildFnosAuthURL({
-    appName,
-    redirectUri: fnosAuthReturnURL(),
-    state,
-    directory: true,
-  })
-  // 同窗口跳转：App 的 WebView 没有可靠的 window.open/opener，弹窗方案会静默失败。
-  // 用 replace 而不是 assign，授权完成后 history 里不留一页已经用过的授权页。
-  window.location.replace(url)
-}
-
 async function openPicker() {
-  // 飞牛 App（1.38.0 之前或版本未知）：官方桥接的 pickUserFile 会按「应用共享授权」
-  // 处理并报应用鉴权异常（个人目录授权不可用），改走平台的网页授权通路。
-  // 1.38.0 起官方已修复，继续走下面的原生选择器（App 内 SDK 的 isWeb 为 false，
-  // 不会命中 isStandaloneWeb 的网页授权分支）。
-  if (fnosAppNeedsWebDirectoryAuth()) {
-    await startFnosAppAuth()
-    return
-  }
-
   // 等宿主桥接就绪；返回 null = 宿主的握手监听已销毁（重开应用窗口才能恢复）
   const sdk = await trimAppReady()
   if (!sdk) {

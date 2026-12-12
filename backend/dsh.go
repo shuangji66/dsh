@@ -1479,6 +1479,11 @@ func (m *DshManager) Status() map[string]interface{} {
 	}
 	cfg := GetConfig()
 	cpu, mem := m.Stats()
+	// ready 表示「本代 dsh 的访问凭据已可用」（见 SessionSettled），与 running 是两件事：
+	// 进程刚起来时控制台还换不到会话 cookie，任何带凭据的调用（账号状态等）都必然失败。
+	// 前端据此区分「正在启动」与「真的读不到」，并在 ready 由 false 变 true 时自动补拉
+	// 需要凭据的数据（见 frontend/src/stores/account.ts）。dsh 停下后一律 false。
+	ready := running && m.SessionSettled()
 	st := map[string]interface{}{
 		"running":    running,
 		"pid":        pid,
@@ -1486,6 +1491,7 @@ func (m *DshManager) Status() map[string]interface{} {
 		"dshPort":    cfg.DshPort,
 		"proxyPort":  cfg.ProxyPort,
 		"locked":     running,
+		"ready":      ready,
 		"cpuPercent": cpu,
 		"memoryMB":   mem,
 	}

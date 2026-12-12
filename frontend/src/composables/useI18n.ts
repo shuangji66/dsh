@@ -680,6 +680,9 @@ const zh = {
   account_signed_out: '未登录',
   account_signed_out_desc: '登录 DeepSeek 官方账号后，即可在这里管理多个账号。',
   account_unavailable: '读不到 dsh 服务的账号状态（dsh 未就绪或已停止）',
+  // dsh 正在启动 / 重启（切换版本、更新插件市场之后）：账号状态读不到是预期过渡态，
+  // 就绪后由 stores/account.ts 自动补拉，卡片据此显示正文色提示而不是红色报错。
+  account_dsh_starting: 'dsh 正在启动，就绪后会自动刷新账号状态',
   account_balance: '余额',
   account_bonus: '赠送金',
   account_login: '登录',
@@ -1338,6 +1341,7 @@ const en: Record<keyof typeof zh, string> = {
   account_signed_out: 'Not signed in',
   account_signed_out_desc: 'Sign in to a DeepSeek official account to manage several accounts here.',
   account_unavailable: 'Cannot read the account state from dsh (not ready or stopped)',
+  account_dsh_starting: 'dsh is starting; the account state will refresh automatically once it is ready',
   account_balance: 'Balance',
   account_bonus: 'Bonus',
   account_login: 'Sign in',

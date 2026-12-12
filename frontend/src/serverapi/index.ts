@@ -90,6 +90,11 @@ export interface DshStatus {
   dshPort: number
   proxyPort: number
   locked: boolean
+  // 本代 dsh 的访问凭据是否已可用（后端 DshManager.SessionSettled + 进程在）。与 running
+  // 是两件事：进程刚起来时控制台还没换到会话 cookie，带凭据的接口（账号状态等）必然失败。
+  // 概览页的账号卡片据此区分「正在启动」与「真的读不到」，并在它由 false 变 true 时自动
+  // 补拉账号快照（见 stores/account.ts）。旧版后端不带这个字段（按未就绪处理）。
+  ready?: boolean
   cpuPercent?: number
   memoryMB?: number
 }

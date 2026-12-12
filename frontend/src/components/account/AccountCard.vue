@@ -91,9 +91,15 @@ onMounted(() => {
     <template v-else>
       <!-- 读不到 dsh 的账号状态（未就绪 / 已停止）：说明原因并给一个重试入口。
            此时不渲染「未登录」——读不到状态不等于没登录；账号列表仍来自控制台自己的
-           账号库，照常显示（切换/移除按钮禁用）。 -->
+           账号库，照常显示（切换/移除按钮禁用）。
+           dsh 正在启动 / 重启（切换版本、更新插件市场之后）时是预期的过渡态：用正文色
+           提示「会自动刷新」，不再是红色报错；就绪后由 store 自动补拉（见 stores/account.ts
+           的 recoverAfterDshReady），手动重试按钮仍保留。 -->
       <div v-if="account.unavailable" class="flex items-start justify-between gap-3">
-        <p class="text-sm text-danger-ink leading-relaxed">{{ unavailableText }}</p>
+        <p
+          class="text-sm leading-relaxed"
+          :class="account.dshStarting ? 'text-ink-soft dark:text-[#A6A6AD]' : 'text-danger-ink'"
+        >{{ account.dshStarting ? t('account_dsh_starting') : unavailableText }}</p>
         <button
           class="g-btn-secondary !h-7 !px-2 !text-xs flex-shrink-0"
           :disabled="account.refreshing"

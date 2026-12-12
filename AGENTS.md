@@ -94,7 +94,12 @@
 - `dsh.go` — `DshManager`：进程生命周期；`effectivePID`/`findDshPid` 处理**装插件自重启**
   后 PID 变化（扫 `/proc/<pid>/cmdline` 匹配 `dsh web ... --port <port>`）；
   `tokenScanner` 从 dsh 日志捕获 `?token=`；`ExchangeToken` 换 `dsh-auth-*` Cookie；
-  `SessionSettled`/`markSessionSettled` 记录「本代凭据是否已换取完成」（反代放行门禁）。
+  `SessionSettled`/`markSessionSettled` 记录「本代凭据是否已换取完成」（反代放行门禁）；
+  `Status()` 里的 `ready` 就是「running 且 SessionSettled」——**与 running 不是一回事**
+  （进程刚起来时控制台还没换到会话 cookie）。概览页的账号卡片据此把「读不到账号状态」
+  显示成「正在启动」，并在 `ready` 由 false 变 true 时自动补拉快照
+  （`stores/account.ts` 的 `recoverAfterDshReady`）—— 切换 dsh 版本 / 更新插件市场都会
+  重启 dsh，别再让用户手动点「重试」。
 - `proxy.go` — 反向代理，转发时**携带 dsh 会话 Cookie**；`ServeHTTP` 里顺序是
   「剥挂载前缀 → 鉴权路由 → WebSocket → 计算状态 → 登录鉴权 → 账号回调 →
   `/_ready` → 等待页/转发」，放行判定只在 `reverseProxy.state()` 一处；

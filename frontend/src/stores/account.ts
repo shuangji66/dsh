@@ -13,12 +13,16 @@ import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api, type AccountEntryView, type AccountLoginState, type AccountStatusPayload } from '@/serverapi'
 import { uiErrText, uiText, useI18n } from '@/composables/useI18n'
+import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { formatNonZeroWallets, formatWallets } from '@/utils/money'
 
 export const useAccountStore = defineStore('account', () => {
   const { t, locale } = useI18n()
   const toast = useToastStore()
+  // dsh 的实时状态（running / ready / pid）由概览页经 /api/dsh/stream 每秒写进设置 store，
+  // 这里只读 —— 用来判断「读不到账号状态」是 dsh 正在启动（会自动恢复）还是真的出错。
+  const settings = useSettingsStore()
 
   const status = ref<AccountStatusPayload | null>(null)
   const login = ref<AccountLoginState | null>(null)
@@ -35,6 +39,14 @@ export const useAccountStore = defineStore('account', () => {
   const signedIn = computed(() => status.value?.signedIn === true)
   // status 还没拉到时不算「不可用」——否则首屏会闪一下错误提示。
   const unavailable = computed(() => status.value !== null && !status.value.available)
+  // dsh 进程在、但本代访问凭据还没落定（正在启动 / 重启）：切换 dsh 版本、更新插件市场都会
+  // 重启 dsh，这段时间控制台还没换到会话 cookie，账号查询必然失败。卡片据此把「读不到」
+  // 显示成「正在启动」，而不是让用户以为出了问题。旧版后端没有 ready 字段（undefined），
+  // 只要进程在就按启动中处理 —— 反正只有查询真的失败时才会用到这个判断。
+  const dshStarting = computed(() => {
+    const s = settings.status
+    return s !== null && s.running === true && s.ready !== true
+  })
   const waiting = computed(() => login.value?.phase === 'waiting')
   const authorizeUrl = computed(() => login.value?.authorizeUrl ?? '')
 
@@ -68,6 +80,58 @@ export const useAccountStore = defineStore('account', () => {
       refreshing.value = false
     }
   }
+
+  // --- dsh 就绪后自动补拉账号快照 ---
+  //
+  // 背景：切换 dsh 版本、更新插件市场都会让 dsh 重启（版本切换还会在 3 秒后整页重载，
+  // 见 UpdateSection.onSwitchVersion）。这段窗口里控制台还没换到 dsh 的会话 cookie，
+  // /api/account 必然失败 —— 以前卡片就停在那句「dsh 尚未就绪」，要用户自己点一次重试。
+  //
+  // 现在盯概览页那份 dsh 状态（/api/dsh/stream 每秒推送，含后端的 ready 字段）：
+  // ready 由 false 变 true（凭据可用）时立刻补拉一次；若这一拍仍失败（dsh 的账号插件
+  // 还没加载完，RPC 报错），按退避再试几拍。dsh 又停下 / 又重启了一代就收手，不空转。
+  // 补拍的退避（共约 19 秒）：第一拍立刻试，之后几拍留给「dsh 已就绪、但它的账号插件
+  // 还没装好」的那一小段窗口。失败后不再无限轮询 —— 持续失败是另一种问题，卡片会回到
+  // 报错态并保留手动「重试」。
+  const RECOVERY_DELAYS_MS = [0, 1000, 2000, 3000, 5000, 8000]
+  // 每次补偿的序号：期间 dsh 又重启（ready 重新变 false 再变 true）时作废上一次，
+  // 避免两条补偿链同时打后端。
+  let recoverySeq = 0
+  // 是否见过「dsh 未就绪」的那一拍：只用来区分「刚经历过一次重启」（需要补拉）与
+  // 「页面刚打开、dsh 本来就绪」（init() 已经在拉，不必再拉一遍）。
+  let sawNotReady = false
+
+  async function recoverAfterDshReady() {
+    const seq = ++recoverySeq
+    for (const delay of RECOVERY_DELAYS_MS) {
+      if (delay > 0) {
+        // 已经恢复（第一拍就成功 / 用户手动点了重试）就不必再补拍
+        if (!unavailable.value) return
+        await new Promise<void>((r) => window.setTimeout(r, delay))
+      }
+      if (seq !== recoverySeq) return
+      if (!settings.status?.running) return
+      await refresh()
+    }
+  }
+
+  watch(
+    () => settings.status,
+    (s) => {
+      if (!s) return
+      // 先记住「这一代 dsh 还没就绪」，等它变就绪时再补拉 —— 只监听 ready 的布尔值不够：
+      // 页面打开时 ready 本来就是 false，等到 true 时看不出「中间发生过一次重启」。
+      if (s.running === true && s.ready !== true) {
+        sawNotReady = true
+        return
+      }
+      // ready 保持 true 的后续推送不会重复触发；这里只在「未就绪 → 就绪」的那一拍补拉。
+      if (s.ready === true && sawNotReady) {
+        sawNotReady = false
+        void recoverAfterDshReady()
+      }
+    }
+  )
 
   // 接上已有的一次在途授权（刷新页面 / 在别的浏览器里发起的）。拿不到就保持现状。
   async function syncLogin() {
@@ -256,6 +320,7 @@ export const useAccountStore = defineStore('account', () => {
     accounts,
     signedIn,
     unavailable,
+    dshStarting,
     waiting,
     authorizeUrl,
     balanceText,

@@ -121,3 +121,44 @@ func TestStopInvalidatesSessionSettled(t *testing.T) {
 		t.Fatalf("Stop 应保留会话 cookie 供下次启动探测，实际 %q", got)
 	}
 }
+
+// Status().ready 是「本代凭据可用」而不是「进程在」：切换 dsh 版本 / 更新插件市场后
+// dsh 会重启，进程刚起来时控制台还没换到会话 cookie —— 此时账号状态必然查不到。
+// 前端靠这个字段区分「正在启动」与「真的读不到」，并在它由 false 变 true 时自动补拉
+// 账号快照（见 frontend/src/stores/account.ts 的 recoverAfterDshReady）。
+func TestStatusReadyTracksSessionSettlement(t *testing.T) {
+	prev := GetConfig()
+	t.Cleanup(func() { initConfig(&prev) })
+	// DshPort=0：findDshPid 不会命中本机任何真实 dsh 进程。
+	initConfig(&AppConfig{DshPort: 0})
+
+	dsh := newTestDshManager(t.TempDir(), "")
+	if st := dsh.Status(); st["ready"] != false {
+		t.Fatalf("未运行时 ready 必须为 false，实际 %v", st["ready"])
+	}
+
+	// 一个真正活着、但不是 dsh 的受管子进程：只用来让 running/pid 成立。
+	cmd := exec.Command("/bin/sh", "-c", "sleep 30")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("无法启动子进程: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	dsh.mu.Lock()
+	dsh.cmd = cmd
+	dsh.mu.Unlock()
+
+	dsh.bumpSessionGen()
+	if st := dsh.Status(); st["running"] != true {
+		t.Fatalf("前置：受管子进程存活时应判为运行中，实际 %v", st["running"])
+	} else if st["ready"] != false {
+		t.Fatalf("进程在但凭据未落定时 ready 必须为 false，实际 %v", st["ready"])
+	}
+
+	dsh.markSessionSettled()
+	if st := dsh.Status(); st["ready"] != true {
+		t.Fatalf("凭据落定且进程在时 ready 必须为 true，实际 %v", st["ready"])
+	}
+}

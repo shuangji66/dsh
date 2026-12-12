@@ -365,6 +365,14 @@
   切换修饰键，方向键长按连发）。`composables/useMobileLayout.ts`（触屏或窄视口 /
   `useWideLayout` 平板档）与 `composables/useKeypadPage.ts`（模块级共享的当前页）。
 - i18n（`useI18n.ts`）只存 localStorage，不随设置持久化到后端。
+  **语言偏好是三档：`auto`（默认）/ `zh` / `en`**，`locale` 永远是解析后的实际语言
+  （`localePref` 才是用户选的档）。`auto` 按浏览器首选语言判定（`detectLocale()`：首选语言
+  是 `zh` / `zh-*` 就中文，其余一律英文，拿不到 `navigator` 时按中文）。同一条规则有
+  **三份实现**，改判定必须一起改：`useI18n.ts` 的 `detectLocale()`、
+  `frontend/index.html` 的首屏内联脚本（早于 Vue 设 `<html lang>`）、以及后端渲染的登录页
+  （`backend/auth.go` 的 `loginPageHTML` 脚本）。没存过值 = `auto`；老版本存下的 `'zh'` /
+  `'en'` 照旧按显式选择处理。桌面端「控制台设置」卡片是 `md:hidden`（语言只在移动端设置页
+  可选），桌面靠侧边栏地球按钮按 `自动 → 中文 → English` 循环，与主题按钮同构。
 - **弹窗统一结构**：右上角关闭一律用 `components/DialogCloseButton.vue`（内部是
   `.g-dialog-close`，绝对定位 `right-3/top-6` 的 X 图标；`QuickCmdsDialog` 因标题栏结构
   特殊传 `top-3`，其余弹窗不要覆盖），标题用 `.g-dialog-title`

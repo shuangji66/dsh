@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
-import { useI18n, setLocale } from '@/composables/useI18n'
+import { useI18n } from '@/composables/useI18n'
 import { useTheme } from '@/composables/useTheme'
 import { useAccountCardVisible, setAccountCardVisible } from '@/composables/useAccountCardVisible'
 import PageHeader from '@/components/PageHeader.vue'
@@ -42,7 +42,7 @@ const { config, runtime, locked, loading, memLimitLevel } = storeToRefs(store)
 const toast = useToastStore()
 const { t } = useI18n()
 const { themeMode, setTheme } = useTheme()
-const { locale } = useI18n()
+const { localePref, setLocalePref } = useI18n()
 
 // 「自定义环境变量」弹窗：变量表单独落盘（变量值加密），开关走设置页的「保存配置」
 const envDialogOpen = ref(false)
@@ -77,8 +77,9 @@ const showPassword = ref(false)
 function onThemeChange() {
   setTheme(themeMode.value)
 }
+// 语言下拉：写入的是偏好（auto / zh / en），实际界面语言由 useI18n 解析
 function onLanguageChange() {
-  setLocale(locale.value)
+  setLocalePref(localePref.value)
 }
 
 // 「显示 DeepSeek 账号卡片」：只影响移动端概览页的显示（桌面端恒显示），
@@ -496,10 +497,12 @@ async function onAuthToggle() {
           </div>
           <div>
             <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">{{ t('console_language') }}</label>
-            <select v-model="locale" @change="onLanguageChange" class="g-input">
+            <select v-model="localePref" @change="onLanguageChange" class="g-input">
+              <option value="auto">{{ t('lang_auto') }}</option>
               <option value="zh">{{ t('lang_zh') }}</option>
               <option value="en">{{ t('lang_en') }}</option>
             </select>
+            <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('lang_auto_hint') }}</p>
           </div>
           <!-- 概览页「DeepSeek 账号」卡片的显隐（只作用于移动端；桌面端恒显示）。
                与主题/语言同类：只写 localStorage、即时生效，不经过「保存配置」。 -->

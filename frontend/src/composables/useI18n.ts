@@ -1,22 +1,53 @@
 import { ref, type Ref } from 'vue'
 
 export type Locale = 'zh' | 'en'
+// 语言偏好：auto = 跟随浏览器/访问环境（默认），其余是用户显式选择。
+// 注意 `locale` 始终是**解析后**的实际语言，`localePref` 才是用户选的那一档 ——
+// 界面语言、后端接口的 lang 参数、<html lang> 都读 `locale`，别读 pref。
+export type LocalePref = 'auto' | Locale
 
 // 语言偏好只保存在本浏览器（localStorage），不随设置持久化到后端。
 const LOCALE_KEY = 'console-language'
 
-function readStoredLocale(): Locale {
+export function isLocale(v: string): v is Locale {
+  return v === 'zh' || v === 'en'
+}
+
+function isLocalePref(v: string): v is LocalePref {
+  return v === 'auto' || isLocale(v)
+}
+
+// 自动档的判定：浏览器（或 WebView / 系统）首选语言是中文就中文，其余一律英文。
+// 只看首选语言（`navigator.languages[0]`）—— 列表里排第二的 zh 说明用户优先要英文。
+// 拿不到 navigator（老 WebView / 被禁用）时按中文处理：本控制台面向中文用户，
+// 「检测不出来」不等于「不是中文」，别把它当成英文环境的证据。
+export function detectLocale(): Locale {
+  const nav = typeof navigator === 'undefined' ? undefined : navigator
+  const first = nav?.languages?.length ? nav.languages[0] : nav?.language
+  const primary = (first || '').toLowerCase()
+  if (!primary) return 'zh'
+  return primary === 'zh' || primary.startsWith('zh-') ? 'zh' : 'en'
+}
+
+function resolveLocale(p: LocalePref): Locale {
+  return p === 'auto' ? detectLocale() : p
+}
+
+function readStoredPref(): LocalePref {
   try {
     const v = localStorage.getItem(LOCALE_KEY)
-    return isLocale(v || '') ? (v as Locale) : 'zh'
+    // 没存过（新装）或存了无法识别的值：走自动档。
+    // 老版本存的是 'zh' / 'en'，含义不变，照旧当作显式选择。
+    return isLocalePref(v || '') ? (v as LocalePref) : 'auto'
   } catch {
-    // 隐私模式 / localStorage 被禁用：回退中文，不影响应用启动。
-    return 'zh'
+    // 隐私模式 / localStorage 被禁用：用自动档（仍能按 navigator 判定），不影响应用启动。
+    return 'auto'
   }
 }
 
-// 当前语言（模块级共享，reactive）
-const locale = ref<Locale>(readStoredLocale()) as Ref<Locale>
+// 语言偏好与当前语言（模块级共享，reactive）
+const localePref = ref<LocalePref>(readStoredPref()) as Ref<LocalePref>
+const locale = ref<Locale>(resolveLocale(localePref.value)) as Ref<Locale>
 
 // <html lang> 跟随界面语言：读屏器、连字符与浏览器翻译都依赖它。
 // 首屏由 index.html 的内联脚本先设，这里负责启动时对齐与切换时更新。
@@ -26,10 +57,6 @@ function applyDocumentLang(l: Locale) {
   }
 }
 applyDocumentLang(locale.value)
-
-export function isLocale(v: string): v is Locale {
-  return v === 'zh' || v === 'en'
-}
 
 const zh = {
   // 导航
@@ -160,6 +187,9 @@ const zh = {
   console_show_account_card_hint: '关闭后仅隐藏移动端概览页的这张卡片，不影响登录状态与账号数据；偏好只保存在本浏览器',
   lang_zh: '中文',
   lang_en: 'English',
+  // 自动档：跟随浏览器/访问环境语言（中文环境中文，其余英文）。新装默认这一档。
+  lang_auto: '自动',
+  lang_auto_hint: '跟随浏览器语言：中文环境显示中文，其余显示英文',
   saved: '配置已保存',
   saved_proxy_restart: '配置已保存，代理设置已变更，请重启 dsh 服务使配置生效',
   saved_mem_restart: '配置已保存，堆内存上限已变更，请重启 dsh 服务使配置生效',
@@ -823,6 +853,9 @@ const en: Record<keyof typeof zh, string> = {
   console_show_account_card_hint: 'Hides this card on the mobile overview only — sign-in state and account data are unaffected; saved in this browser',
   lang_zh: '中文',
   lang_en: 'English',
+  // Auto: follow the browser/visitor language (Chinese → 中文, anything else → English). Default for new installs.
+  lang_auto: 'Auto',
+  lang_auto_hint: 'Follows the browser language: 中文 in a Chinese environment, English otherwise',
   saved: 'Settings saved',
   saved_proxy_restart: 'Saved. Proxy changed — restart dsh to apply.',
   saved_mem_restart: 'Saved. Heap limit changed — restart dsh to apply.',
@@ -1355,14 +1388,22 @@ const dict: Record<Locale, Record<string, string>> = { zh, en }
 /** 前端界面文案的合法 key（由中文词典推导）。 */
 export type I18nKey = keyof typeof zh
 
-export function setLocale(l: Locale) {
-  locale.value = l
-  applyDocumentLang(l)
+// setLocalePref 是唯一的写入口：偏好与解析后的语言必须一起更新（auto 要重新判定），
+// 并落 localStorage 供下次启动与 index.html 的首屏脚本读取。
+export function setLocalePref(p: LocalePref) {
+  localePref.value = p
+  locale.value = resolveLocale(p)
+  applyDocumentLang(locale.value)
   try {
-    localStorage.setItem(LOCALE_KEY, l)
+    localStorage.setItem(LOCALE_KEY, p)
   } catch {
     /* 隐私模式：本次会话内仍生效 */
   }
+}
+
+// 显式选语言（等价于 setLocalePref('zh'|'en')）：会退出自动档，这是用户点选后的预期。
+export function setLocale(l: Locale) {
+  setLocalePref(l)
 }
 
 // tr 是本模块的翻译实现：useI18n().t 与下面的 uiText / uiErrText 共用。
@@ -1399,7 +1440,7 @@ function t(key: I18nKey, params?: Record<string, string | number>): string {
 }
 
 export function useI18n() {
-  return { locale, t, setLocale }
+  return { locale, localePref, t, setLocale, setLocalePref }
 }
 
 // --- 后端返回文案的本地化 ---

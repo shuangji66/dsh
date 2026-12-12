@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { setLocale, uiErrText, uiText, useI18n } from '@/composables/useI18n'
+import { setLocale, setLocalePref, uiErrText, uiText, useI18n } from '@/composables/useI18n'
 
 // 只测「前端自己可控」的部分：界面文案、参数替换、后端 code 的回退。
 // 后端 uimsg_test.go 负责保证 code 在 zh/en 两份字典里都存在。
@@ -29,6 +29,44 @@ describe('i18n', () => {
   it('falls back to the backend original text when code is unknown', () => {
     expect(uiText('后端原文', { code: 'err_not_in_frontend' })).toBe('后端原文')
     expect(uiText('', undefined, 'fallback')).toBe('fallback')
+  })
+
+  // 自动档：按浏览器首选语言判定（中文 → 中文，其余一律英文）。
+  // 只看首选语言：languages 列表里排第二的 zh 不代表用户优先要中文。
+  function stubBrowserLanguage(language: string, languages: string[]) {
+    Object.defineProperty(window.navigator, 'language', { value: language, configurable: true })
+    Object.defineProperty(window.navigator, 'languages', { value: languages, configurable: true })
+  }
+
+  it('resolves the auto mode from the browser language', () => {
+    const { locale, localePref, t } = useI18n()
+    stubBrowserLanguage('zh-CN', ['zh-CN', 'en'])
+    setLocalePref('auto')
+    expect(localePref.value).toBe('auto')
+    expect(locale.value).toBe('zh')
+    expect(t('nav_overview')).toBe('概览')
+
+    stubBrowserLanguage('en-US', ['en-US', 'zh-CN'])
+    setLocalePref('auto')
+    expect(locale.value).toBe('en')
+    expect(t('nav_overview')).toBe('Overview')
+
+    // 非中文一律英文：不认识的语种也走英文
+    stubBrowserLanguage('ja-JP', ['ja-JP'])
+    setLocalePref('auto')
+    expect(locale.value).toBe('en')
+
+    // 偏好落盘的是 'auto'，不是判定结果（否则下次启动就变成显式选择了）
+    expect(localStorage.getItem('console-language')).toBe('auto')
+  })
+
+  it('keeps an explicit choice even when the browser language differs', () => {
+    const { locale, localePref } = useI18n()
+    stubBrowserLanguage('zh-CN', ['zh-CN'])
+    setLocalePref('en')
+    expect(localePref.value).toBe('en')
+    expect(locale.value).toBe('en')
+    expect(localStorage.getItem('console-language')).toBe('en')
   })
 
   it('renders ApiError-like objects through uiErrText', () => {

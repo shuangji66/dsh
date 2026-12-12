@@ -9,7 +9,7 @@ import router from './router'
 import { icons } from '@/utils/icons'
 
 const route = useRoute()
-const { t, locale, setLocale } = useI18n()
+const { t, locale, localePref, setLocalePref } = useI18n()
 const { themeMode, cycleTheme } = useTheme() // 初始化/跟随系统主题 + 侧边栏主题切换
 
 // 软键盘遮挡量（--kb-inset）：底部导航栏与终端页据此抬到键盘之上，
@@ -105,12 +105,22 @@ const THEME_TITLE_KEYS = {
 } as const
 const themeTitle = computed(() => t(THEME_TITLE_KEYS[themeMode.value]))
 
-// 语言切换：点击在 中文 ↔ English 之间循环（与设置页语言选择共享同一 locale）
+// 语言切换：与主题按钮同构，点击在 自动 → 中文 → English 之间循环
+// （与设置页的语言下拉共享同一份偏好）。自动档下 locale 是判定结果，label 里一并显示。
+const LANG_CYCLE = ['auto', 'zh', 'en'] as const
 function cycleLanguage() {
-  setLocale(locale.value === 'zh' ? 'en' : 'zh')
+  const i = LANG_CYCLE.indexOf(localePref.value)
+  setLocalePref(LANG_CYCLE[(i + 1) % LANG_CYCLE.length])
 }
-// 语言提示文案：显示当前语言名
-const languageTitle = computed(() => t(locale.value === 'zh' ? 'lang_zh' : 'lang_en'))
+// 语言提示文案：显式选择时就是语言名，自动档说明「跟随浏览器」并带上判定结果
+const languageTitle = computed(() => {
+  if (localePref.value !== 'auto') return t(locale.value === 'zh' ? 'lang_zh' : 'lang_en')
+  return `${t('lang_auto')} · ${t(locale.value === 'zh' ? 'lang_zh' : 'lang_en')}`
+})
+// 悬停提示：自动档解释判定规则，显式选择时与标签一致
+const languageTooltip = computed(() =>
+  localePref.value === 'auto' ? t('lang_auto_hint') : languageTitle.value
+)
 
 // 阻止浏览器后退/滑动返回切换子页面
 onMounted(() => {
@@ -227,7 +237,7 @@ onMounted(() => {
           <button
             class="flex items-center justify-center rounded-xl bg-black/[0.03] dark:bg-white/[0.06] text-ink-soft dark:text-[#A6A6AD] hover:text-ink dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-all duration-300 active:scale-95 group overflow-hidden"
             :class="collapsed ? 'w-10 h-10' : 'flex-1 h-10 px-2.5'"
-            :title="languageTitle"
+            :title="languageTooltip"
             @click="cycleLanguage">
             <span class="w-5 h-5 flex-shrink-0 inline-block transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-12" v-html="icons.globe"></span>
             <span

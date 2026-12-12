@@ -422,8 +422,10 @@ func safeNext(next string) string {
 
 const loginPageHTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
-<!-- 文案双语：控制台的界面语言存在 localStorage（console-language），本页与控制台同源，
-     因此页内脚本直接读它 —— 登录页是后端渲染的独立页面，用不了前端的 i18n 字典。 -->
+<!-- 文案双语：控制台的界面语言偏好存在 localStorage（console-language），本页与控制台同源，
+     因此页内脚本直接读它 —— 登录页是后端渲染的独立页面，用不了前端的 i18n 字典。
+     偏好是 auto（默认，含没存过）/ zh / en；auto 时按浏览器首选语言判定，规则与前端
+     useI18n.ts 的 detectLocale() 一致（中文 → 中文，其余一律英文）。 -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title data-zh="登录 - DeepSeek Harness" data-en="Sign in - DeepSeek Harness">登录 - DeepSeek Harness</title>
 <style>
@@ -512,11 +514,18 @@ const loginPageHTML = `<!DOCTYPE html>
   <div class="foot">DeepSeek Harness</div>
 </div>
 <script>
-// 按控制台的界面语言（localStorage.console-language，与控制台同源）改写本页文案；
-// 读不到（隐私模式等）或不是 en 时保持中文，绝不因为这段脚本让页面显示不出内容。
+// 按控制台的界面语言偏好（localStorage.console-language，与控制台同源）改写本页文案；
+// 读不到（隐私模式等）或判定为中文时保持页面原文，绝不因为这段脚本让页面显示不出内容。
+// auto 档（默认）跟随浏览器首选语言：中文 → 中文，其余一律英文（与 useI18n.ts 同一规则）。
 (function () {
-  var en = false;
-  try { en = localStorage.getItem('console-language') === 'en' } catch (e) { en = false }
+  var pref = '';
+  try { pref = localStorage.getItem('console-language') || '' } catch (e) { pref = '' }
+  if (pref !== 'zh' && pref !== 'en') {
+    var primary = '';
+    try { primary = ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase() } catch (e) { primary = '' }
+    pref = !primary || primary === 'zh' || primary.indexOf('zh-') === 0 ? 'zh' : 'en'
+  }
+  var en = pref === 'en';
   if (!en) return;
   document.documentElement.lang = 'en';
   var els = document.querySelectorAll('[data-en]');

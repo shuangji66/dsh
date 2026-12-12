@@ -26,8 +26,14 @@
           root.style.colorScheme = dark ? 'dark' : 'light'
           var meta = document.querySelector('meta[name="theme-color"]')
           if (meta) meta.setAttribute('content', dark ? '#0B0B0F' : '#FAFAFA')
-          var lang = localStorage.getItem('console-language')
-          root.lang = lang === 'en' ? 'en' : 'zh-CN'
+          // 语言偏好：auto（默认，含没存过的情况）/ zh / en；auto 时按浏览器首选语言判定，
+          // 规则必须与 useI18n.ts 的 detectLocale() 一致（中文 → 中文，其余一律英文）。
+          var pref = localStorage.getItem('console-language')
+          if (pref !== 'zh' && pref !== 'en') {
+            var primary = ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase()
+            pref = !primary || primary === 'zh' || primary.indexOf('zh-') === 0 ? 'zh' : 'en'
+          }
+          root.lang = pref === 'en' ? 'en' : 'zh-CN'
         } catch (e) {
           /* localStorage / matchMedia 不可用（隐私模式等）：保持默认浅色与中文 */
         }

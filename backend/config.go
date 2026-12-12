@@ -32,10 +32,20 @@ type AppConfig struct {
 	// 它决定 dsh 服务与两个受管插件（市场 / 增强插件）安装、更新、版本检测时使用
 	// 哪个 registry：**只用所选源、失败即报错**，不再自动换源。空串（旧配置 / 旧版
 	// 前端没提交该字段）按默认阿里云处理，非法值在保存时拒绝、加载时回退默认。
-	NpmRegistry  string `json:"npmRegistry"`
-	AuthEnabled  bool   `json:"authEnabled"`
-	Password     string `json:"password,omitempty"`
-	AuthTTLHours int    `json:"authTTLHours"` // 登录鉴权有效期（小时），默认 4
+	NpmRegistry string `json:"npmRegistry"`
+	// NpmEnvEnabled 是设置页「加速设置 → 加速dsh」开关（默认开启）：
+	// 打开时 DshManager.buildEnv 把 NpmRegistry 选中的源以 PNPM_CONFIG_REGISTRY /
+	// NPM_CONFIG_REGISTRY 注入 dsh 进程，dsh 派生的 pnpm / npm（插件安装、市场内安装、
+	// agent 执行的 npm 命令）随之走镜像，不必每条命令都带 --registry。
+	//
+	// 变量名不是想当然的：pnpm 不读 npm_config_registry（11.7 / 11.23 实测都忽略它，
+	// 只认自己的 pnpm_config_* / PNPM_CONFIG_* 前缀），npm 才读 npm_config_*。
+	// 关闭时控制台不注入、也不剥除同名变量（那是用户自己的环境）；控制台自身的安装
+	// 始终显式带 --registry=<所选源>，不受这个开关影响。保存后需重启 dsh 才生效。
+	NpmEnvEnabled bool   `json:"npmEnvEnabled"`
+	AuthEnabled   bool   `json:"authEnabled"`
+	Password      string `json:"password,omitempty"`
+	AuthTTLHours  int    `json:"authTTLHours"` // 登录鉴权有效期（小时），默认 4
 	// dsh 进程内存限制（MB），通过 NODE_OPTIONS 生效。
 	// 未设置（0，首次启动或旧配置缺字段）时由 detectNodeHeapLimitMB 取当前 node
 	// 自身的堆上限（`v8.getHeapStatistics().heap_size_limit` 折算为 MB）兜底，
@@ -205,10 +215,14 @@ func defaultConfig() AppConfig {
 		ProxyEnabled: proxyEnabled,
 		ProxyAddr:    envOr("proxy_addr", "http://127.0.0.1:7890"),
 		// npm 镜像源默认阿里云（见 server.go 的 npmMirror / npmRegistryDefault）。
-		NpmRegistry:  npmRegistryDefault,
-		AuthEnabled:  authEnabled,
-		Password:     os.Getenv("password"),
-		AuthTTLHours: envOrInt("auth_ttl_hours", 4),
+		NpmRegistry: npmRegistryDefault,
+		// 默认把该源注入 dsh（见 AppConfig.NpmEnvEnabled）：没有 .npmrc 的机器上
+		// pnpm 默认直连 registry.npmjs.org，插件安装与 agent 执行的 npm 命令都会
+		// 卡在网络上，而这台设备本来就要用镜像源装 dsh 与插件。
+		NpmEnvEnabled: true,
+		AuthEnabled:   authEnabled,
+		Password:      os.Getenv("password"),
+		AuthTTLHours:  envOrInt("auth_ttl_hours", 4),
 		// DshMemLimit 不在此写死：留 0 表示「未设置」，由 LoadConfig 按当前 node
 		// 的实际堆上限补齐（见 detectNodeHeapLimitMB）。
 		DshMemAuto: true,

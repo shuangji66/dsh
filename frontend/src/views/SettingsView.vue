@@ -23,6 +23,8 @@ import { icons } from '@/utils/icons'
 // ② 需点「保存配置」才落盘 —— 只改本地 config，改动后**不生效也不落盘**：
 //    · 代理地址（proxyAddr）—— 保存后落盘；dsh 需重启才用上新地址
 //    · npm 镜像源（npmRegistry）—— 保存后落盘；dsh / 插件下一次安装、更新与版本检测即用新源
+//      （「加速dsh」打开时，换源还会改 dsh 的启动环境，需重启 dsh 生效；
+//      那个开关本身是即时保存的，见 onNpmEnvToggle）
 //    · dsh 端口（dshPort）—— 保存后落盘；dsh 运行中时该输入框禁用（后端保存时保留旧值）
 //    · 反代监听端口（proxyPort）—— 保存时**即时重绑**监听（绑定失败则整次拒绝保存）
 //    · node 堆内存上限（dshMemLimit）—— 保存后落盘；重启 dsh 生效
@@ -183,6 +185,13 @@ onMounted(() => store.load())
 async function onProxyToggle() {
   if (!(await store.save(false))) return
   toast.show(t('saved_proxy_restart'), 'info', 5000)
+}
+
+// 「加速dsh」开关：即时保存，提示需重启 dsh 生效。
+// 与代理同一类东西 —— 它决定 dsh 启动时拿到的 PNPM_CONFIG_REGISTRY / NPM_CONFIG_REGISTRY。
+async function onNpmEnvToggle() {
+  if (!(await store.save(false))) return
+  toast.show(t('saved_npm_env_restart'), 'info', 5000)
 }
 
 // 堆内存「自动设置」开关：即时保存，提示需重启 dsh 生效。
@@ -439,6 +448,19 @@ async function onAuthToggle() {
           <input v-model="config.proxyAddr" :placeholder="t('settings_proxy_addr')" class="g-input" autocomplete="off" @change="onPendingChange" />
           <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_proxy_hint') }}</p>
         </div>
+
+        <!-- 「加速dsh」：把选中的源以环境变量注入 dsh，dsh 派生的 pnpm / npm
+             （插件安装、市场内安装、agent 在项目里执行的 npm 命令）随之走镜像。
+             默认开启；它是 dsh 启动时下发的环境变量，改完需重启 dsh。 -->
+        <label class="flex items-center justify-between gap-3 cursor-pointer select-none mt-4">
+          <span class="text-sm font-medium text-ink dark:text-[#EDEDF0]">{{ t('settings_npm_env') }}</span>
+          <span class="relative inline-flex items-center flex-shrink-0">
+            <input type="checkbox" v-model="config.npmEnvEnabled" class="sr-only peer" @change="onNpmEnvToggle">
+            <span class="w-11 h-6 bg-[#E8E8EC] dark:bg-[#2A2A32] rounded-full peer peer-checked:bg-brand transition-colors"></span>
+            <span class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full transition-transform peer-checked:translate-x-5"></span>
+          </span>
+        </label>
+        <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_npm_env_hint') }}</p>
 
         <!-- npm 镜像源：dsh 服务与两个受管插件（市场 / 增强插件）的安装、更新与版本检测
              都使用这里选中的源（只用所选源，失败会提示换源）。改完需点「保存配置」才落盘生效。

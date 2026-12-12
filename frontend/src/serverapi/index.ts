@@ -64,6 +64,10 @@ export interface AppConfig {
   // 设置页「npm 镜像源」：dsh 服务与两个受管插件安装/更新/版本检测时使用的 registry。
   // 取值 aliyun / tencent / huawei / npmjs，默认 aliyun（阿里云）；只用所选源。
   npmRegistry: string
+  // 「加速dsh」（默认开启）：把上面选中的源以 PNPM_CONFIG_REGISTRY /
+  // NPM_CONFIG_REGISTRY 注入 dsh 进程，dsh 派生的 pnpm / npm 也走该源。
+  // 保存后需重启 dsh 才生效（后端见 config.go 的 NpmEnvEnabled 与 dsh.go 的 buildEnv）。
+  npmEnvEnabled: boolean
   authEnabled: boolean
   password?: string
   authTTLHours: number

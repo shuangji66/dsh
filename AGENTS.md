@@ -536,6 +536,18 @@
      失败，而错误信息还会误导成「镜像源都失败了」；卸载走 `runPluginCmdOnceFor`
      （执行一次、不带 registry）。镜像源的持久化与校验在 `config.go` /
      `handleSaveSettings`（`npmRegistry` 字段），回归测试见 `backend/npm_registry_test.go`。
+   - **让 dsh 自己也走镜像只有一条通道：`PNPM_CONFIG_REGISTRY` / `NPM_CONFIG_REGISTRY`**
+     （设置页「加速dsh」，`AppConfig.NpmEnvEnabled`，默认开）。`buildEnv`
+     把 `selectedNpmMirror().URL` 注入 dsh，dsh 派生的 pnpm / npm（plugin-manager 的
+     `pnpm install`、dsh-market 里的安装、agent 在项目里执行的 npm 命令）随之走镜像 ——
+     plugin-manager 靠 `pnpm config get registry` 判断「pnpm 自己的源」，注入后它就不再
+     带 `--registry`，安装与版本查询一起落到同一个源。**变量名别按直觉改**：pnpm 不读
+     `npm_config_registry`（11.7 / 11.23 实测都忽略它），只认 `pnpm_config_*` /
+     `PNPM_CONFIG_*`；npm 只认 `npm_config_*`，少一个就有一半命令直连官方源。代价是环境
+     变量优先级高于项目 `.npmrc`（私有源/Verdaccio 项目会被覆盖，`@scope:registry` 不受
+     影响），且 `npm publish` 也会指向镜像 —— 所以这个开关可以关。关闭时不注入、也不
+     剥除同名变量（那是用户自己的环境）；控制台自身的安装始终显式带 `--registry`，与它
+     无关。回归测试见 `backend/npm_env_test.go`。
    - **镜像源一律用英文 slug 标识**（`npmMirror.Slug`：aliyun / tencent / huawei / npmjs，
      取用入口 `mirrorLogName()`）：日志必须全英文（规则 7），而界面文案要能随语言切换 ——
      后端下发的进度/错误文案与 `DshInstallState.Mirror` 里都只放 slug，前端 `useI18n` 的

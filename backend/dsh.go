@@ -1249,6 +1249,24 @@ func (m *DshManager) buildEnv() []string {
 		env = out
 	}
 
+	// 设置页「加速设置 → 加速dsh」：把选中的 npm 镜像源以 pnpm / npm 认的
+	// 环境变量注入 dsh，dsh 派生的 pnpm / npm（插件安装、市场内安装、agent 在项目里执行
+	// 的 npm 命令）随之走镜像，不必每条命令都带 --registry。
+	//
+	// 变量名是实测出来的，别按直觉改：pnpm 不读 npm_config_registry（11.7 / 11.23 都
+	// 忽略它），只认自己的 pnpm_config_* / PNPM_CONFIG_* 前缀；npm 读 npm_config_*。
+	// 少下发一个就会有一半命令仍直连官方源。dsh 的 plugin-manager 用
+	// `pnpm config get registry` 判断「pnpm 自己的源」，再据此决定要不要带 --registry，
+	// 所以这里注入后它的安装与版本查询会一起落到同一个源上。
+	//
+	// 关闭时不注入也不剥除同名变量：那是用户自己的环境，控制台没有托管过它。
+	if cfg.NpmEnvEnabled {
+		if u := selectedNpmMirror().URL; u != "" {
+			set("PNPM_CONFIG_REGISTRY=", u)
+			set("NPM_CONFIG_REGISTRY=", u)
+		}
+	}
+
 	set("DSH_WEB_URL=", fmt.Sprintf("http://127.0.0.1:%d", cfg.DshPort))
 	// 通过 NODE_OPTIONS 设置 dsh 进程的内存上限（--max-old-space-size）。
 	// 仅当“自动设置”关闭时才传递内存限制；打开时由系统 node 自动分配，不传该变量。

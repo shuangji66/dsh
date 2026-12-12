@@ -18,6 +18,8 @@ export const useSettingsStore = defineStore('settings', () => {
     proxyAddr: 'http://127.0.0.1:7890',
     // npm 镜像源默认阿里云（与后端 config.go 的 npmRegistryDefault 一致）
     npmRegistry: 'aliyun',
+    // 「加速dsh」默认开启（与后端 defaultConfig 一致）
+    npmEnvEnabled: true,
     authEnabled: true,
     password: '',
     authTTLHours: 4,
@@ -39,10 +41,14 @@ export const useSettingsStore = defineStore('settings', () => {
   const appliedProxy = ref<{ enabled: boolean; addr: string } | null>(null)
   // 「上次保存生效」的自定义环境变量开关快照（同上：只有与已保存值比较才判得出变化）
   const appliedDshEnvEnabled = ref<boolean | null>(null)
+  // 「上次保存生效」的 npm 镜像源环境变量快照：它同时看开关与源 —— 开关打开时换源
+  // 也会改变注入 dsh 的环境变量，同样要重启才生效。
+  const appliedNpmEnv = ref<{ enabled: boolean; registry: string } | null>(null)
 
   function markApplied(cfg: AppConfig) {
     appliedProxy.value = { enabled: cfg.proxyEnabled, addr: cfg.proxyAddr }
     appliedDshEnvEnabled.value = cfg.dshEnvEnabled
+    appliedNpmEnv.value = { enabled: cfg.npmEnvEnabled, registry: cfg.npmRegistry }
   }
 
   // 弹窗保存过变量表（变量表不在整份 config 里，单独落盘）。设置页保存时据此补一条
@@ -124,6 +130,13 @@ export const useSettingsStore = defineStore('settings', () => {
         // 会以为另一项已经生效。
         const envRestart =
           envToggleChanged || (dshEnvDirty.value && submitted.dshEnvEnabled)
+        // npm 镜像源环境变量：开关打开时，打开它或换源都会改 dsh 的启动环境。
+        // 关闭方向不需要重启（下一次启动自然不再注入），所以只在提交时开关是开的才算。
+        const prevNpm = appliedNpmEnv.value
+        const npmEnvChanged =
+          !!prevNpm &&
+          submitted.npmEnvEnabled &&
+          (prevNpm.registry !== submitted.npmRegistry || !prevNpm.enabled)
         const needsRestart = !!status.value?.running
         if (needsRestart && envRestart && proxyChanged) {
           toast.show(t('saved_env_proxy_restart'), 'info', 5000)
@@ -131,6 +144,8 @@ export const useSettingsStore = defineStore('settings', () => {
           toast.show(t('saved_env_restart'), 'info', 5000)
         } else if (needsRestart && proxyChanged) {
           toast.show(t('saved_proxy_restart'), 'info', 5000)
+        } else if (needsRestart && npmEnvChanged) {
+          toast.show(t('saved_npm_env_restart'), 'info', 5000)
         } else {
           toast.show(t('saved'), 'success')
         }

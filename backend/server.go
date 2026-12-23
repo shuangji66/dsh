@@ -1135,13 +1135,109 @@ func (m *ServerManager) verifyInstall(ctx context.Context, version string) error
 // fsyncPatchMarker 是补丁标记：已打过就跳过，便于幂等。
 const fsyncPatchMarker = "dsh:fnos-ancestor-fsync"
 
-// fsyncAnchorRe 与 CI 补丁用的锚点一致：attachment-local 在「逐级上溯目录 fsync」时
-// 的那段 `let level = target; while (level !== stop) { const parent = dirname(level);
-// await syncDirectory(parent); }`。
-var fsyncAnchorRe = regexp.MustCompile(
+// fsyncWhileRe 匹配 ensureDurableDirectory 的 while 循环：
+// `let level = target; while (level !== stop) { const parent = dirname(level);
+// await syncDirectory(parent);`。
+// 分组：1 = 循环头（含缩进与换行），2 = await 行的缩进，3 = await 行，4 = await 行后的换行。
+var fsyncWhileRe = regexp.MustCompile(
 	`([ \t]+let level = target;\r?\n[ \t]+while \(level !== stop\) \{\r?\n[ \t]+const parent = dirname\(level\);\r?\n)([ \t]+)(await syncDirectory\(parent\);)(\r?\n)`)
 
-// patchAttachmentFsync 给刚装好的 dsh 打「祖先目录 fsync」补丁。
+// fsyncForLoopRe 匹配同一语义在另外两处的 for 写法（publishImmutableAlias / publishStagedObject）：
+// `for (let level = parent; level !== stop; level = dirname(level)) { await syncDirectory(level);`。
+// 分组同 fsyncWhileRe：1 = for 行（含缩进与换行），2 = await 缩进，3 = await 行，4 = 换行。
+var fsyncForLoopRe = regexp.MustCompile(
+	`([ \t]+for \(let level = parent; level !== stop; level = dirname\(level\)\) \{\r?\n)([ \t]+)(await syncDirectory\(level\);)(\r?\n)`)
+
+// fsyncAnchor 描述 attachment-local 里一处「上溯祖先目录 fsync」写法：
+//   - re 定位（分组约定见上面的正则定义）；
+//   - want 是这类写法在干净源码里应有的命中数；
+//   - required 为 false 时，源码里 0 处命中可以跳过（旧版本没有该写法）；
+//   - replace 用同样的分组把一处命中改成「循环头 + try 包住的 await + catch」。
+type fsyncAnchor struct {
+	name     string
+	re       *regexp.Regexp
+	want     int
+	required bool
+	replace  func(text string, loc []int) string
+}
+
+// fsyncAnchors 覆盖上游三处祖先目录 fsync：
+//  1. ensureDurableDirectory 的 while 循环 —— 会一路上溯到 parse(home).root；fnOS 的
+//     /vol1 不可读时就是它直接 EACCES（WEB 端上传文件/图片整体失败的主因）。
+//  2. publishImmutableAlias 的 for 循环（文件附件的别名硬链发布后，逐级 fsync 到
+//     attachments/v1）：同步语义与 1 相同，同样不能被不可读祖先卡住。
+//  3. publishStagedObject 的 for 循环（图片与内容寻址对象的暂存发布收尾）：同 2。
+//
+// 每个锚点命中数必须正好等于 want，否则拒绝写入并报错（调用方记 WARN，不阻塞安装；
+// 那种情况说明上游改了写法，需要人工核对）。for 循环在旧版本（rc.3 及更早）不存在，
+// 两处都没有时跳过。
+var fsyncAnchors = []fsyncAnchor{
+	{
+		name:     "ensureDurableDirectory",
+		re:       fsyncWhileRe,
+		want:     1,
+		required: true,
+		replace: func(text string, loc []int) string {
+			// loc[2:3] = 分组 1（循环头），loc[4:5] = 分组 2（await 行缩进），
+			// loc[6:7] = 分组 3（await 行），loc[8:9] = 分组 4（换行）。
+			return text[:loc[0]] +
+				text[loc[2]:loc[3]] + // 循环头（含结尾换行）
+				fsyncWrapAwait(text[loc[4]:loc[5]], text[loc[6]:loc[7]], text[loc[8]:loc[9]]) +
+				text[loc[9]:]
+		},
+	},
+	{
+		name:     "for-loop ancestors",
+		re:       fsyncForLoopRe,
+		want:     2,
+		required: false,
+		replace: func(text string, loc []int) string {
+			// 分组约定同 fsyncWhileRe。
+			return text[:loc[0]] +
+				text[loc[2]:loc[3]] + // for 行（含结尾换行）
+				fsyncWrapAwait(text[loc[4]:loc[5]], text[loc[6]:loc[7]], text[loc[8]:loc[9]]) +
+				text[loc[9]:]
+		},
+	},
+}
+
+// fsyncWrapAwait 把一行 await（含其缩进）包进 try/catch：
+//
+//	<缩进>try {
+//	<await 行>
+//	<缩进>} catch (error) {
+//	<缩进+1>/* 补丁标记与 fnOS 背景说明 */
+//	<缩进+1>if (error && (error.code === "EACCES" || error.code === "EPERM")) return;
+//	<缩进+1>throw error;
+//	<缩进>}
+//
+// indent 是 await 行的缩进（循环体缩进）；stmt 是 await 行原文（不含换行）；nl 是换行符。
+func fsyncWrapAwait(indent, stmt, nl string) string {
+	return indent + "try {" + nl +
+		indent + stmt + nl +
+		indent + "} catch (error) {" + nl +
+		indent + "\t/* " + fsyncPatchMarker + " —— fnOS 把 /vol1 与 /vol1/@appshare 设为 mode 000，" + nl +
+		indent + "\t   仅由 trim_acl 授予穿越；非 root 无法 open(O_RDONLY) 祖先目录，" + nl +
+		indent + "\t   耐久性 fsync 因此抛 EACCES，使 WEB 端上传文件/图片整体失败。" + nl +
+		indent + "\t   不可读的祖先本就无法同步，故停止上溯；授权目录内已创建的" + nl +
+		indent + "\t   条目仍已同步。 */" + nl +
+		indent + "\tif (error && (error.code === \"EACCES\" || error.code === \"EPERM\")) return;" + nl +
+		indent + "\tthrow error;" + nl +
+		indent + "}" + nl
+}
+
+// patchApplyOnce 在 text 里找到 re 的第一个命中并替换；每次都在最新文本上重新定位，
+// 替换体里的偏移量因此始终对得上；await 行被 try 块包住后不再匹配同一个 re，
+// 所以对同一 pattern 反复调用一定会收敛。
+func patchApplyOnce(text string, re *regexp.Regexp, replace func(string, []int) string) (string, bool) {
+	loc := re.FindStringSubmatchIndex(text)
+	if loc == nil {
+		return text, false
+	}
+	return replace(text, loc), true
+}
+
+// patchAttachmentFsync 给刚装好的 dsh 打「祖先目录 fsync」补丁（覆盖上面三处写法）。
 //
 // 背景：@deepseek-ai/dsh-attachment-local 落盘附件时做崩溃可耐久发布，会对每一级祖先
 // 目录 open(O_RDONLY) + fsync，并一路上溯到文件系统根 "/"。fnOS 把 /vol1 与
@@ -1153,6 +1249,7 @@ var fsyncAnchorRe = regexp.MustCompile(
 // 这个补丁过去由 CI 打在预构建包里，现在 dsh 由控制台自己 npm install，所以必须在这里补。
 // 锚点缺失时只返回错误（调用方记 WARN 不阻塞安装）：上游改写了这段逻辑而我们没跟上，
 // 那种情况需要人工核对，但也不该因此判定整个安装失败。
+// 幂等：文件里已有补丁标记就整份跳过。
 func (m *ServerManager) patchAttachmentFsync(versionDir string) error {
 	path, err := findAttachmentLocalIndex(versionDir)
 	if err != nil {
@@ -1166,38 +1263,42 @@ func (m *ServerManager) patchAttachmentFsync(versionDir string) error {
 	if strings.Contains(text, fsyncPatchMarker) {
 		return nil // 幂等：已打过
 	}
-	loc := fsyncAnchorRe.FindStringSubmatchIndex(text)
-	if loc == nil {
-		if strings.Contains(text, "parse(home).root") {
-			return fmt.Errorf("the durability anchor is missing while the walk-up-to-root logic still exists: %s (check the upstream change by hand)", path)
+	// 每类锚点在原文里的命中数必须正好等于 want；命中数不对时说明上游改了写法，
+	// 拒绝写入并报错（调用方记 WARN 不阻塞安装）。for 两处只有在「一个都没命中」时才
+	// 允许跳过（旧版本确实没有这种写法）；命中 1 处说明上游改掉了另一处，必须报错，
+	// 不能当成旧版本放过去。
+	applied, wantMarkers := 0, 0
+	for _, anchor := range fsyncAnchors {
+		hits := anchor.re.FindAllStringIndex(text, -1)
+		if len(hits) == 0 && !anchor.required {
+			if strings.Contains(text, "for (let level = parent") {
+				return fmt.Errorf("the durability anchor %q is missing (%d of %d matched) while a for-loop ancestor walk still exists: %s (check the upstream change by hand)", anchor.name, len(hits), anchor.want, path)
+			}
+			continue // 旧版本没有这种写法
 		}
-		return fmt.Errorf("upstream seems to have dropped the walk-up-to-root logic, patch skipped: %s", path)
+		if len(hits) != anchor.want {
+			if strings.Contains(text, "parse(home).root") || strings.Contains(text, "for (let level = parent") {
+				return fmt.Errorf("the durability anchor %q is missing (%d of %d matched) while the walk-up-to-root logic still exists: %s (check the upstream change by hand)", anchor.name, len(hits), anchor.want, path)
+			}
+			return fmt.Errorf("upstream seems to have dropped the walk-up-to-root logic (%q: %d of %d matched), patch skipped: %s", anchor.name, len(hits), anchor.want, path)
+		}
+		for n := 0; n < anchor.want; n++ {
+			var ok bool
+			text, ok = patchApplyOnce(text, anchor.re, anchor.replace)
+			if !ok {
+				return fmt.Errorf("the durability anchor %q disappeared while patching: %s", anchor.name, path)
+			}
+			applied++
+		}
+		wantMarkers += anchor.want
 	}
-	// loc 的分组：1 = 循环头（含缩进），2 = 循环体缩进，3 = await syncDirectory(parent);，
-	// 4 = 换行。替换体是「循环头 + try/catch 包住的 fsync」，与 CI 的补丁逐字一致。
-	indent := text[loc[4]:loc[5]]
-	nl := text[loc[8]:loc[9]]
-	out := text[:loc[0]] +
-		text[loc[2]:loc[3]] +
-		indent + "try {" + nl +
-		indent + "\t" + "await syncDirectory(parent);" + nl +
-		indent + "} catch (error) {" + nl +
-		indent + "\t/* " + fsyncPatchMarker + " —— fnOS 把 /vol1 与 /vol1/@appshare 设为 mode 000，" + nl +
-		indent + "\t   仅由 trim_acl 授予穿越；非 root 无法 open(O_RDONLY) 祖先目录，" + nl +
-		indent + "\t   耐久性 fsync 因此抛 EACCES，使 WEB 端上传文件/图片整体失败。" + nl +
-		indent + "\t   不可读的祖先本就无法同步，故停止上溯；授权目录内已创建的" + nl +
-		indent + "\t   条目仍已同步。 */" + nl +
-		indent + "\tif (error && (error.code === \"EACCES\" || error.code === \"EPERM\")) return;" + nl +
-		indent + "\tthrow error;" + nl +
-		indent + "}" + nl +
-		text[loc[1]:]
-	if !strings.Contains(out, fsyncPatchMarker) {
-		return fmt.Errorf("patched file failed its marker check: %s", path)
+	if n := strings.Count(text, fsyncPatchMarker); n != wantMarkers {
+		return fmt.Errorf("patched file has %d patch markers, want %d: %s", n, wantMarkers, path)
 	}
-	if err := os.WriteFile(path, []byte(out), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0644); err != nil {
 		return err
 	}
-	logInfo("[dsh] attachment fsync patch applied to %s", path)
+	logInfo("[dsh] attachment fsync patch applied to %s (%d anchors)", path, applied)
 	return nil
 }
 

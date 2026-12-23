@@ -736,8 +736,9 @@ func TestSwitchVersion(t *testing.T) {
 
 // --- 附件 fsync 补丁 ---
 
-// sampleAttachmentStoreJS 是 dsh-attachment-local 编译产物里那段「逐级上溯目录 fsync」
-// 的最小复刻（含 CI 补丁依赖的锚点），用于验证补丁能被正确注入。
+// sampleAttachmentStoreJS 是 rc.4 及之后 @deepseek-ai/dsh-attachment-local 编译产物里
+// 三处「逐级上溯目录 fsync」的最小复刻：ensureDurableDirectory 的 while 循环，以及
+// publishImmutableAlias / publishStagedObject 里两处 for 循环。补丁必须三处全部打上。
 const sampleAttachmentStoreJS = `"use strict";
 async function ensureDurableDirectory(path, boundary) {
 	const target = resolve(path);
@@ -753,6 +754,25 @@ async function ensureDurableDirectory(path, boundary) {
 }
 async function ensureDurableHome(path) {
 	await ensureDurableDirectory(path, parse(home).root);
+}
+async function publishImmutableAlias(root, source, target, sha256) {
+	const parent = dirname(target);
+	await link(source, target);
+	const stop = resolve(root);
+	for (let level = parent; level !== stop; level = dirname(level)) {
+		await syncDirectory(level);
+		/* v8 ignore next -- targets sit below root */
+		if (dirname(level) === level) break;
+	}
+}
+async function publishStagedObject(root, target, staged) {
+	const parent = dirname(target);
+	const stop = resolve(root);
+	for (let level = parent; level !== stop; level = dirname(level)) {
+		await syncDirectory(level);
+		/* v8 ignore next -- targets sit below root */
+		if (dirname(level) === level) break;
+	}
 }
 `
 
@@ -775,8 +795,8 @@ func TestPatchAttachmentFsync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(patched), fsyncPatchMarker) {
-		t.Fatal("补丁标记未写入")
+	if n := strings.Count(string(patched), fsyncPatchMarker); n != 3 {
+		t.Fatalf("补丁标记应写入 3 处（while 1 + for 2），实际 %d:\n%s", n, patched)
 	}
 	if !strings.Contains(string(patched), `error.code === "EACCES"`) {
 		t.Fatalf("补丁体不完整:\n%s", patched)
@@ -786,8 +806,36 @@ func TestPatchAttachmentFsync(t *testing.T) {
 		t.Fatalf("重复打补丁应幂等: %v", err)
 	}
 	again, _ := os.ReadFile(path)
-	if strings.Count(string(again), fsyncPatchMarker) != 1 {
-		t.Fatal("补丁被重复注入")
+	if n := strings.Count(string(again), fsyncPatchMarker); n != 3 {
+		t.Fatalf("重复调用后标记应仍为 3 处，实际 %d", n)
+	}
+
+	// 旧版本（只有 while 写法、没有 for 循环）仍应能打上（只要求 while 那处）。
+	oldDir := t.TempDir()
+	oldLib := filepath.Join(oldDir, "node_modules", "@deepseek-ai", "dsh-attachment-local", "lib")
+	if err := os.MkdirAll(oldLib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldPath := filepath.Join(oldLib, "index.js")
+	if err := os.WriteFile(oldPath, []byte(sampleAttachmentStoreJS[:strings.Index(sampleAttachmentStoreJS, "async function publishImmutableAlias")]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.patchAttachmentFsync(oldDir); err != nil {
+		t.Fatalf("旧版本（无 for 写法）应能打补丁: %v", err)
+	}
+
+	// 两处 for 写法只命中一处（上游改掉了另一处）→ 必须报错，不能当成旧版本静默放过。
+	partialDir := t.TempDir()
+	partialLib := filepath.Join(partialDir, "node_modules", "@deepseek-ai", "dsh-attachment-local", "lib")
+	if err := os.MkdirAll(partialLib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	partialJS := sampleAttachmentStoreJS[:strings.Index(sampleAttachmentStoreJS, "async function publishStagedObject")]
+	if err := os.WriteFile(filepath.Join(partialLib, "index.js"), []byte(partialJS), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.patchAttachmentFsync(partialDir); err == nil {
+		t.Fatal("for 锚点只命中一处时应报错")
 	}
 
 	// 锚点缺失 + 仍存在「上溯到根」的逻辑 → 必须报错（提示人工核对上游改动）。

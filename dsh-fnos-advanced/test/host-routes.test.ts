@@ -215,6 +215,62 @@ test('looks up a workspace path from the storage registry', async () => {
   }
 });
 
+test('resolves a v3 storage workspace through its default environment', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const workspaceId = '11111111-1111-4111-8111-111111111111';
+  const environmentId = '22222222-2222-4222-8222-222222222222';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(
+      path.join(home, 'storages', 'workspace.json'),
+      JSON.stringify({
+        unit: { name: 'workspace', version: 3 },
+        global: { initialized: true, workspaceIds: [workspaceId] },
+        tables: {
+          workspaces: {
+            [workspaceId]: {
+              title: 'Harness',
+              defaultEnvironmentId: environmentId,
+              sessionIds: [],
+            },
+          },
+          environments: {
+            [environmentId]: {
+              resources: [
+                { kind: 'file', path: '/vol1/1000/not-a-dir' },
+                { kind: 'dir', path: '/vol1/1000/workspace' },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    await withServer(async (base) => {
+      const found = await json<WorkspacePathResponse>(
+        await fetch(`${base}/fnos-advanced/workspace-path?id=${workspaceId}`),
+      );
+      assert.equal(found.ok, true);
+      assert.equal(found.id, workspaceId);
+      assert.equal(found.path, '/vol1/1000/workspace');
+      assert.equal(found.title, 'Harness');
+
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.equal(listed.ok, true);
+      assert.deepEqual(
+        listed.workspaces.map((workspace) => [workspace.id, workspace.path]),
+        [[workspaceId, '/vol1/1000/workspace']],
+      );
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test('persists and validates settings under DSH_HOME', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-settings-'));
   const previous = process.env.DSH_HOME;

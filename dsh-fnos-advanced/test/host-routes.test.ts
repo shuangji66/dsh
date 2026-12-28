@@ -215,6 +215,234 @@ test('looks up a workspace path from the storage registry', async () => {
   }
 });
 
+test('resolves a v3 storage workspace through its default environment', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const workspaceId = '11111111-1111-4111-8111-111111111111';
+  const environmentId = '22222222-2222-4222-8222-222222222222';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(
+      path.join(home, 'storages', 'workspace.json'),
+      JSON.stringify({
+        unit: { name: 'workspace', version: 3 },
+        global: { initialized: true, workspaceIds: [workspaceId] },
+        tables: {
+          workspaces: {
+            [workspaceId]: {
+              title: 'Harness',
+              defaultEnvironmentId: environmentId,
+              sessionIds: [],
+            },
+          },
+          environments: {
+            [environmentId]: {
+              resources: [
+                { kind: 'file', path: '/vol1/1000/not-a-dir' },
+                { kind: 'dir', path: '/vol1/1000/workspace' },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    await withServer(async (base) => {
+      const found = await json<WorkspacePathResponse>(
+        await fetch(`${base}/fnos-advanced/workspace-path?id=${workspaceId}`),
+      );
+      assert.equal(found.ok, true);
+      assert.equal(found.id, workspaceId);
+      assert.equal(found.path, '/vol1/1000/workspace');
+      assert.equal(found.title, 'Harness');
+
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.equal(listed.ok, true);
+      assert.deepEqual(
+        listed.workspaces.map((workspace) => [workspace.id, workspace.path]),
+        [[workspaceId, '/vol1/1000/workspace']],
+      );
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('skips a v3 workspace whose default environment is missing', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-missing-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const workspaceId = '33333333-3333-4333-8333-333333333333';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      unit: { name: 'workspace', version: 3 },
+      tables: {
+        workspaces: { [workspaceId]: { title: 'Missing', defaultEnvironmentId: 'missing' } },
+        environments: {},
+      },
+    }));
+    await withServer(async (base) => {
+      assert.equal((await fetch(base + '/fnos-advanced/workspace-path?id=' + workspaceId)).status, 404);
+      const listed = await json<WorkspaceListResponse>(await fetch(base + '/fnos-advanced/workspaces'));
+      assert.deepEqual(listed.workspaces, []);
+      const health = await json<WorkspaceHealthResponse>(await fetch(base + '/fnos-advanced/workspace-health', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [] }),
+      }));
+      assert.deepEqual(health.results, []);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('skips a v3 workspace when its environment has no directory resource', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-no-dir-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const id = '44444444-4444-4444-8444-444444444444';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      unit: { name: 'workspace', version: 3 },
+      tables: {
+        workspaces: { [id]: { title: 'No directory', defaultEnvironmentId: 'env' } },
+        environments: { env: { resources: [
+          { kind: 'file', path: '/tmp/file' },
+          { kind: 'unknown', path: '/tmp/unknown' },
+        ] } },
+      },
+    }));
+    await withServer(async (base) => {
+      assert.equal((await fetch(`${base}/fnos-advanced/workspace-path?id=${id}`)).status, 404);
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.deepEqual(listed.workspaces, []);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('safely skips v3 environments with non-array resources and workspaces without a default environment', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-malformed-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const ids = ['55555555-5555-4555-8555-555555555555', '66666666-6666-4666-8666-666666666666', '77777777-7777-4777-8777-777777777777'];
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      unit: { name: 'workspace', version: 3 },
+      tables: {
+        workspaces: {
+          [ids[0]]: { title: 'Object resources', defaultEnvironmentId: 'object' },
+          [ids[1]]: { title: 'String resources', defaultEnvironmentId: 'string' },
+          [ids[2]]: { title: 'No default environment' },
+        },
+        environments: { object: { resources: { kind: 'dir', path: '/tmp/object' } }, string: { resources: 'not-an-array' } },
+      },
+    }));
+    await withServer(async (base) => {
+      for (const id of ids) assert.equal((await fetch(`${base}/fnos-advanced/workspace-path?id=${id}`)).status, 404);
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.deepEqual(listed.workspaces, []);
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('lists v2 and v3 workspaces with their own paths and skips an empty v2 path', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-mixed-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const v2 = '88888888-8888-4888-8888-888888888888';
+  const v3 = '99999999-9999-4999-8999-999999999999';
+  const empty = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      tables: {
+        workspaces: {
+          [v2]: { path: '/v2/workspace', title: 'v2' },
+          [v3]: { title: 'v3', defaultEnvironmentId: 'env-v3' },
+          [empty]: { path: '', title: 'empty' },
+        },
+        environments: { 'env-v3': { resources: [{ kind: 'dir', path: '/v3/workspace' }] } },
+      },
+    }));
+    await withServer(async (base) => {
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.deepEqual(listed.workspaces.map(({ id, path: workspacePath }) => [id, workspacePath]), [
+        [v2, '/v2/workspace'], [v3, '/v3/workspace'],
+      ]);
+      assert.equal((await fetch(`${base}/fnos-advanced/workspace-path?id=${empty}`)).status, 404);
+      const foundV2 = await json<WorkspacePathResponse>(await fetch(`${base}/fnos-advanced/workspace-path?id=${v2}`));
+      const foundV3 = await json<WorkspacePathResponse>(await fetch(`${base}/fnos-advanced/workspace-path?id=${v3}`));
+      assert.equal(foundV2.path, '/v2/workspace');
+      assert.equal(foundV3.path, '/v3/workspace');
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('returns missing workspace results for malformed or empty workspace storage', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-invalid-json-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const file = path.join(home, 'storages', 'workspace.json');
+  try {
+    await mkdir(path.dirname(file), { recursive: true });
+    await withServer(async (base) => {
+      for (const contents of ['{broken json', '']) {
+        await writeFile(file, contents);
+        assert.equal((await fetch(`${base}/fnos-advanced/workspace-path?id=11111111-1111-4111-8111-111111111111`)).status, 404);
+        const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+        assert.equal(listed.ok, true);
+        assert.deepEqual(listed.workspaces, []);
+      }
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('uses the first usable directory resource in a v3 environment', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-v3-first-dir-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      tables: {
+        workspaces: { [id]: { defaultEnvironmentId: 'env', title: 'First dir' } },
+        environments: { env: { resources: [
+          { kind: 'dir', path: '' },
+          { kind: 'dir', path: '/first/usable' },
+          { kind: 'dir', path: '/second/usable' },
+        ] } },
+      },
+    }));
+    await withServer(async (base) => {
+      const found = await json<WorkspacePathResponse>(await fetch(`${base}/fnos-advanced/workspace-path?id=${id}`));
+      assert.equal(found.path, '/first/usable');
+    });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test('persists and validates settings under DSH_HOME', async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-settings-'));
   const previous = process.env.DSH_HOME;

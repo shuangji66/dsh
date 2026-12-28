@@ -9,6 +9,10 @@
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { dshHome, errorCode } from "./paths.js";
+/** Treat parsed JSON values as objects only when they are plain record-like values. */
+function isRecord(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 /** The live registry, while the host has it injected. */
 let workspaceRegistry = null;
 /** Bind / unbind the live registry (the effect disposer passes `null`). */
@@ -40,18 +44,63 @@ function registryRecords() {
         return [];
     }
 }
-/** One workspace from the disk registry. */
-function workspaceFromDisk(id) {
+/** Parse `<dsh home>/storages/workspace.json`; `null` when absent or unreadable. */
+function readStorage() {
     try {
         const file = join(dshHome(), 'storages', 'workspace.json');
         const data = JSON.parse(readFileSync(file, 'utf8'));
-        const record = data?.tables?.workspaces?.[id];
-        if (record && typeof record.path === 'string') {
-            return { id, path: record.path, title: typeof record.title === 'string' ? record.title : '' };
-        }
+        return isRecord(data) ? data : null;
     }
-    catch { /* storage may be absent or mid-write */ }
+    catch {
+        return null; // storage may be absent or mid-write
+    }
+}
+/** Directory path of a workspace record, across storage schema versions.
+ *
+ * - v2: `tables.workspaces[id].path` is the directory.
+ * - v3: the record carries `defaultEnvironmentId` and no `path`; the directory
+ *   is the first `dir` resource of `tables.environments[id].resources`.
+ */
+function storedPath(data, record) {
+    if (!isRecord(record))
+        return null;
+    if (typeof record.path === 'string' && record.path)
+        return record.path;
+    const environmentId = record.defaultEnvironmentId;
+    if (typeof environmentId !== 'string' || !environmentId)
+        return null;
+    const tables = data.tables;
+    if (!isRecord(tables))
+        return null;
+    const environments = tables.environments;
+    if (!isRecord(environments))
+        return null;
+    const environment = environments[environmentId];
+    if (!isRecord(environment))
+        return null;
+    const resources = environment.resources;
+    if (!Array.isArray(resources))
+        return null;
+    for (const resource of resources) {
+        if (!isRecord(resource))
+            continue;
+        const { kind, path } = resource;
+        if (kind === 'dir' && typeof path === 'string' && path)
+            return path;
+    }
     return null;
+}
+/** One workspace from the disk registry. */
+function workspaceFromDisk(id) {
+    const data = readStorage();
+    if (!data)
+        return null;
+    const record = data.tables?.workspaces?.[id];
+    const path = storedPath(data, record);
+    if (!path)
+        return null;
+    const title = record && typeof record.title === 'string' ? record.title : '';
+    return { id, path, title };
 }
 /** One workspace, live registry first and the storage file second. */
 export function lookupWorkspace(id) {
@@ -63,25 +112,18 @@ export function listWorkspaces() {
     const found = new Map();
     for (const record of registryRecords())
         found.set(record.id, record);
-    try {
-        const file = join(dshHome(), 'storages', 'workspace.json');
-        const data = JSON.parse(readFileSync(file, 'utf8'));
-        const records = data?.tables?.workspaces;
-        if (records && typeof records === 'object') {
-            for (const [id, record] of Object.entries(records)) {
-                if (found.has(id))
-                    continue;
-                if (!record || typeof record.path !== 'string' || !record.path)
-                    continue;
-                found.set(id, {
-                    id,
-                    path: record.path,
-                    title: typeof record.title === 'string' ? record.title : '',
-                });
-            }
+    const data = readStorage();
+    const records = data?.tables?.workspaces;
+    if (data && isRecord(records)) {
+        for (const [id, record] of Object.entries(records)) {
+            if (found.has(id))
+                continue;
+            const path = storedPath(data, record);
+            if (!path)
+                continue;
+            found.set(id, { id, path, title: isRecord(record) && typeof record.title === 'string' ? record.title : '' });
         }
     }
-    catch { /* storage may be absent or mid-write */ }
     return [...found.values()];
 }
 /** Metadata-only read/write check for one workspace. */

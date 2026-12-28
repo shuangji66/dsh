@@ -24,6 +24,15 @@ export interface WebServerService {
 }
 export interface WorkspaceRegistryLike {
     list(): unknown;
+    /**
+     * The registry's environment store. Current dsh (`Workspace` entities carry
+     * `defaultEnvironmentId` and no `path`) resolves a workspace's directory
+     * through this service; older dsh builds omit it.
+     */
+    environments?: {
+        /** Main directory of one environment; throws for an unknown id. */
+        mainDirectory?(id: string): unknown;
+    } | null;
 }
 export interface HostScope extends EffectScope {
     webServer?: WebServerService;

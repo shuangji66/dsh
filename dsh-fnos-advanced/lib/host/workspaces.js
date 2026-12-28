@@ -8,7 +8,7 @@
  */
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { dshHome, errorCode } from "./paths.js";
+import { dshHome, errorCode } from './paths.js';
 /** Treat parsed JSON values as objects only when they are plain record-like values. */
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -19,17 +19,38 @@ let workspaceRegistry = null;
 export function setWorkspaceRegistry(registry) {
     workspaceRegistry = registry;
 }
+/** Main directory of a registry entry's default environment, or `null`. */
+function registryPath(environmentId, registry) {
+    if (typeof environmentId !== 'string' || !environmentId)
+        return null;
+    const environments = registry?.environments;
+    if (!environments || typeof environments.mainDirectory !== 'function')
+        return null;
+    try {
+        const path = environments.mainDirectory(environmentId);
+        return typeof path === 'string' && path ? path : null;
+    }
+    catch {
+        return null; // unknown environment: skip the entry instead of throwing
+    }
+}
 /** Turn one registry entry into a workspace record, or `null`. */
-function toRecord(value) {
+function toRecord(value, registry) {
     if (typeof value !== 'object' || value === null)
         return null;
     const entry = value;
     if (entry.id === null || entry.id === undefined)
         return null;
     const id = String(entry.id);
-    if (!id || typeof entry.path !== 'string' || !entry.path)
+    if (!id)
         return null;
-    return { id, path: entry.path, title: typeof entry.title === 'string' ? entry.title : '' };
+    // v2 entries carry `path`; v3 entries name their default environment instead.
+    const path = typeof entry.path === 'string' && entry.path
+        ? entry.path
+        : registryPath(entry.defaultEnvironmentId, registry);
+    if (!path)
+        return null;
+    return { id, path, title: typeof entry.title === 'string' ? entry.title : '' };
 }
 function registryRecords() {
     try {
@@ -38,7 +59,8 @@ function registryRecords() {
         const list = workspaceRegistry.list();
         if (!Array.isArray(list))
             return [];
-        return list.map(toRecord).filter((record) => record !== null);
+        return list.map((value) => toRecord(value, workspaceRegistry))
+            .filter((record) => record !== null);
     }
     catch {
         return [];

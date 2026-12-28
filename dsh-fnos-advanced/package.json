@@ -1,6 +1,6 @@
 {
   "name": "dsh-fnos-advanced",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "飞牛文件与目录桥：选目录/选文件进对话、文件树与交付卡片操作、目录权限体检、诊断与中英文界面。fnOS picker, composer/file-tree/deliverable bridge, workspace access checks, diagnostics, and i18n for DeepSeekRuntime.",
   "icon": "assets/logo.png",
   "type": "module",
@@ -67,10 +67,10 @@
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
-    "@trimjs/web-app": "^0.5.0",
-    "@types/node": "^22.20.5",
-    "@types/react": "~18.3.12",
-    "esbuild": "^0.25.0",
-    "typescript": "^5.9.3"
+    "@trimjs/web-app": "^0.7.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   }
 }

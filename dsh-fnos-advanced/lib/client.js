@@ -50,16 +50,16 @@ var observations = {
   composer: null,
   fileTree: null
 };
-function pickComposerObservation(regions, at) {
+function pickComposerObservation(regions, at2) {
   if (!regions.length) return null;
-  return { at, found: regions.some((region) => region.hasMultiFileInput) };
+  return { at: at2, found: regions.some((region) => region.hasMultiFileInput) };
 }
-function pickFileTreeObservation(trees, at) {
+function pickFileTreeObservation(trees, at2) {
   if (!trees.length) return null;
   const rows = trees.reduce((total, tree) => total + tree.rows, 0);
-  if (rows > 0) return { at, found: true, count: rows };
+  if (rows > 0) return { at: at2, found: true, count: rows };
   const rowLike = trees.reduce((total, tree) => total + tree.rowLike, 0);
-  return { at, found: false, empty: rowLike === 0 };
+  return { at: at2, found: false, empty: rowLike === 0 };
 }
 function classifyAnchor(observation) {
   if (!observation) return "never";
@@ -80,12 +80,12 @@ var lastRecordAt = Number.NEGATIVE_INFINITY;
 function recordAnchorObservations(now = Date.now()) {
   if (now - lastRecordAt < RECORD_MIN_INTERVAL_MS) return;
   lastRecordAt = now;
-  const at = now;
+  const at2 = now;
   rememberComposerObservation(pickComposerObservation(
     Array.from(document.querySelectorAll('[data-conversation-region="composer"]'), (region) => ({
       hasMultiFileInput: Boolean(region.querySelector('input[type="file"][multiple]'))
     })),
-    at
+    at2
   ));
   rememberFileTreeObservation(pickFileTreeObservation(
     Array.from(document.querySelectorAll("[data-files-root]"), (root) => ({
@@ -96,7 +96,7 @@ function recordAnchorObservations(now = Date.now()) {
       // changes — without it a renamed element was reported as an empty folder.
       rowLike: root.querySelectorAll('[data-files-entry], li, [role="treeitem"]').length
     })),
-    at
+    at2
   ));
 }
 
@@ -1158,28 +1158,28 @@ var i = () => (function(e2) {
 })(navigator.userAgent).fnAppVersion;
 function o(e2, t3, r2, n2, i2, o2, s2) {
   try {
-    var l2 = e2[o2](s2), a2 = l2.value;
+    var a2 = e2[o2](s2), l2 = a2.value;
   } catch (e3) {
     return void r2(e3);
   }
-  l2.done ? t3(a2) : Promise.resolve(a2).then(n2, i2);
+  a2.done ? t3(l2) : Promise.resolve(l2).then(n2, i2);
 }
 function s(e2) {
   return function() {
     var t3 = this, r2 = arguments;
     return new Promise(function(n2, i2) {
       var s2 = e2.apply(t3, r2);
-      function l2(e3) {
-        o(s2, n2, i2, l2, a2, "next", e3);
-      }
       function a2(e3) {
-        o(s2, n2, i2, l2, a2, "throw", e3);
+        o(s2, n2, i2, a2, l2, "next", e3);
       }
-      l2(void 0);
+      function l2(e3) {
+        o(s2, n2, i2, a2, l2, "throw", e3);
+      }
+      a2(void 0);
     });
   };
 }
-function l(e2, t3) {
+function a(e2, t3) {
   var r2 = Object.keys(e2);
   if (Object.getOwnPropertySymbols) {
     var n2 = Object.getOwnPropertySymbols(e2);
@@ -1189,12 +1189,12 @@ function l(e2, t3) {
   }
   return r2;
 }
-function a(e2) {
+function l(e2) {
   for (var t3 = 1; t3 < arguments.length; t3++) {
     var n2 = null != arguments[t3] ? arguments[t3] : {};
-    t3 % 2 ? l(Object(n2), true).forEach(function(t4) {
+    t3 % 2 ? a(Object(n2), true).forEach(function(t4) {
       r(e2, t4, n2[t4]);
-    }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(n2)) : l(Object(n2)).forEach(function(t4) {
+    }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(n2)) : a(Object(n2)).forEach(function(t4) {
       Object.defineProperty(e2, t4, Object.getOwnPropertyDescriptor(n2, t4));
     });
   }
@@ -1215,8 +1215,8 @@ var p = /* @__PURE__ */ (function() {
       n.log(`messageData: ${JSON.stringify(e4)}`);
       const t4 = JSON.parse(e4.result);
       return n.log(`appMessage: ${JSON.stringify(t4)}`), t4;
-    } catch (l2) {
-      return n.error(`error: ${l2}`), null;
+    } catch (a2) {
+      return n.error(`error: ${a2}`), null;
     }
     return null;
   });
@@ -1256,7 +1256,7 @@ function v() {
     const t3 = (function(e3) {
       var t4, r3;
       const n2 = "string" == typeof e3 ? JSON.parse(e3) : e3, i2 = null !== (t4 = n2.reqid) && void 0 !== t4 ? t4 : n2.reqId;
-      return a(a({}, n2), {}, { reqId: null !== (r3 = n2.reqId) && void 0 !== r3 ? r3 : i2, reqid: i2 });
+      return l(l({}, n2), {}, { reqId: null !== (r3 = n2.reqId) && void 0 !== r3 ? r3 : i2, reqid: i2 });
     })(e2), r2 = h.get(t3.reqId);
     if (r2) if (t3.result && "doing" !== t3.result) {
       if ("succ" === t3.result) return r2.next(t3), r2.complete(), void h.delete(t3.reqId);
@@ -1284,13 +1284,13 @@ i() && (window.fnAppMessage = (e2) => {
   const t3 = JSON.parse(e2), r2 = d.get(t3.reqId);
   r2 && (r2(t3), d.delete(t3.reqId));
 }), i() && v();
-var g = /* @__PURE__ */ (function(e2) {
+var m = /* @__PURE__ */ (function(e2) {
   return e2.Call = "call", e2.Reply = "reply", e2.Syn = "syn", e2.SynAck = "synAck", e2.Ack = "ack", e2;
 })({});
 var b = /* @__PURE__ */ (function(e2) {
   return e2.Fulfilled = "fulfilled", e2.Rejected = "rejected", e2;
 })({});
-var m = /* @__PURE__ */ (function(e2) {
+var g = /* @__PURE__ */ (function(e2) {
   return e2.ConnectionDestroyed = "ConnectionDestroyed", e2.ConnectionTimeout = "ConnectionTimeout", e2.NoIframeSrc = "NoIframeSrc", e2;
 })({});
 var w = /* @__PURE__ */ (function(e2) {
@@ -1301,21 +1301,21 @@ var A = /* @__PURE__ */ (function(e2) {
 })({});
 var S = ({ name: e2, message: t3, stack: r2 }) => ({ name: e2, message: t3, stack: r2 });
 var O = (e2, t3, r2) => {
-  let { localName: n2, local: i2, remote: o2, originForSending: s2, originForReceiving: l2 } = e2, a2 = false, u2 = (e3) => {
-    if (e3.source !== o2 || e3.data.penpal !== g.Call) return;
-    if ("*" !== l2 && e3.origin !== l2) return void r2(`${n2} received message from origin ${e3.origin} which did not match expected origin ${l2}`);
+  let { localName: n2, local: i2, remote: o2, originForSending: s2, originForReceiving: a2 } = e2, l2 = false, u2 = (e3) => {
+    if (e3.source !== o2 || e3.data.penpal !== m.Call) return;
+    if ("*" !== a2 && e3.origin !== a2) return void r2(`${n2} received message from origin ${e3.origin} which did not match expected origin ${a2}`);
     let { methodName: i3, args: u3, id: c2 } = e3.data;
     r2(`${n2}: Received ${i3}() call`);
     let p2 = (e4) => (t4) => {
-      if (r2(`${n2}: Sending ${i3}() reply`), a2) return void r2(`${n2}: Unable to send ${i3}() reply due to destroyed connection`);
-      let l3 = { penpal: g.Reply, id: c2, resolution: e4, returnValue: t4 };
-      e4 === b.Rejected && t4 instanceof Error && (l3.returnValue = S(t4), l3.returnValueIsError = true);
+      if (r2(`${n2}: Sending ${i3}() reply`), l2) return void r2(`${n2}: Unable to send ${i3}() reply due to destroyed connection`);
+      let a3 = { penpal: m.Reply, id: c2, resolution: e4, returnValue: t4 };
+      e4 === b.Rejected && t4 instanceof Error && (a3.returnValue = S(t4), a3.returnValueIsError = true);
       try {
-        o2.postMessage(l3, s2);
+        o2.postMessage(a3, s2);
       } catch (e5) {
         let r3 = e5 instanceof Error ? e5 : Error(String(e5));
         if (r3.name === w.DataCloneError) {
-          let e6 = { penpal: g.Reply, id: c2, resolution: b.Rejected, returnValue: S(r3), returnValueIsError: true };
+          let e6 = { penpal: m.Reply, id: c2, resolution: b.Rejected, returnValue: S(r3), returnValueIsError: true };
           o2.postMessage(e6, s2);
         }
         throw e5;
@@ -1324,67 +1324,67 @@ var O = (e2, t3, r2) => {
     new Promise((e4) => e4(t3[i3].apply(t3, u3))).then(p2(b.Fulfilled), p2(b.Rejected));
   };
   return i2.addEventListener(A.Message, u2), () => {
-    a2 = true, i2.removeEventListener(A.Message, u2);
+    l2 = true, i2.removeEventListener(A.Message, u2);
   };
 };
-var P = 0;
-var E = () => ++P;
-var M = (e2) => e2 ? e2.split(".") : [];
+var E = 0;
+var P = () => ++E;
+var _ = (e2) => e2 ? e2.split(".") : [];
 var F = (e2, t3, r2) => {
-  let n2 = M(t3);
+  let n2 = _(t3);
   return n2.reduce((e3, t4, i2) => (void 0 === e3[t4] && (e3[t4] = {}), i2 === n2.length - 1 && (e3[t4] = r2), e3[t4]), e2), e2;
 };
-var $ = (e2, t3) => {
+var M = (e2, t3) => {
   let r2 = {};
   return Object.keys(e2).forEach((n2) => {
     let i2 = e2[n2], o2 = ((e3, t4) => {
-      let r3 = M(t4 || "");
+      let r3 = _(t4 || "");
       return r3.push(e3), ((e4) => e4.join("."))(r3);
     })(n2, t3);
-    "object" == typeof i2 && Object.assign(r2, $(i2, o2)), "function" == typeof i2 && (r2[o2] = i2);
+    "object" == typeof i2 && Object.assign(r2, M(i2, o2)), "function" == typeof i2 && (r2[o2] = i2);
   }), r2;
 };
-var _ = (e2, t3, r2, n2, i2) => {
-  let { localName: o2, local: s2, remote: l2, originForSending: a2, originForReceiving: u2 } = t3, c2 = false, p2 = /* @__PURE__ */ new Set();
+var k = (e2, t3, r2, n2, i2) => {
+  let { localName: o2, local: s2, remote: a2, originForSending: l2, originForReceiving: u2 } = t3, c2 = false, p2 = /* @__PURE__ */ new Set();
   i2(`${o2}: Connecting call sender`);
   let d2 = (e3) => (...r3) => {
     let d3;
     i2(`${o2}: Sending ${e3}() call`);
     try {
-      l2.closed && (d3 = true);
-    } catch (g2) {
+      a2.closed && (d3 = true);
+    } catch (lt2) {
       d3 = true;
     }
     if (d3 && n2(), c2) {
       let t4 = /* @__PURE__ */ Error(`Unable to send ${e3}() call due to destroyed connection`);
-      throw t4.code = m.ConnectionDestroyed, t4;
+      throw t4.code = g.ConnectionDestroyed, t4;
     }
     return new Promise((n3, c3) => {
       var d4;
-      let f3, h2 = E(), v2 = () => {
-        s2.removeEventListener(A.Message, m2), void 0 !== f3 && clearTimeout(f3), p2.delete(y2);
+      let f3, h2 = P(), v2 = () => {
+        s2.removeEventListener(A.Message, g2), void 0 !== f3 && clearTimeout(f3), p2.delete(y2);
       }, y2 = () => {
         v2(), c3(/* @__PURE__ */ Error("Connection closed"));
-      }, m2 = (t4) => {
+      }, g2 = (t4) => {
         var r4;
-        if (t4.source !== l2 || (null == (r4 = t4.data) ? void 0 : r4.penpal) !== g.Reply || t4.data.id !== h2) return;
+        if (t4.source !== a2 || (null == (r4 = t4.data) ? void 0 : r4.penpal) !== m.Reply || t4.data.id !== h2) return;
         if ("*" !== u2 && t4.origin !== u2) return void i2(`${o2} received message from origin ${t4.origin} which did not match expected origin ${u2}`);
         let s3 = t4.data;
         i2(`${o2}: Received ${e3}() reply`), v2();
-        let a3 = s3.returnValue;
-        s3.returnValueIsError && (a3 = ((e4) => {
+        let l3 = s3.returnValue;
+        s3.returnValueIsError && (l3 = ((e4) => {
           let t5 = /* @__PURE__ */ Error();
           return Object.assign(t5, e4), t5;
-        })(a3)), (s3.resolution === b.Fulfilled ? n3 : c3)(a3);
+        })(l3)), (s3.resolution === b.Fulfilled ? n3 : c3)(l3);
       };
-      s2.addEventListener(A.Message, m2), p2.add(y2);
+      s2.addEventListener(A.Message, g2), p2.add(y2);
       let w2 = null == (d4 = t3.callTimeouts) ? void 0 : d4[e3];
       void 0 !== w2 && (f3 = setTimeout(y2, w2));
-      let S2 = { penpal: g.Call, id: h2, methodName: e3, args: r3 };
+      let S2 = { penpal: m.Call, id: h2, methodName: e3, args: r3 };
       try {
-        l2.postMessage(S2, a2);
-      } catch (g2) {
-        v2(), c3(g2);
+        a2.postMessage(S2, l2);
+      } catch (lt2) {
+        v2(), c3(lt2);
       }
     });
   }, f2 = r2.reduce((e3, t4) => (e3[t4] = d2(t4), e3), {});
@@ -1397,39 +1397,30 @@ var _ = (e2, t3, r2, n2, i2) => {
     for (let e3 of p2) e3();
   };
 };
-var k = (e2, t3) => {
-  let r2;
-  return void 0 !== e2 && (r2 = window.setTimeout(() => {
-    let r3 = /* @__PURE__ */ Error(`Connection timed out after ${e2}ms`);
-    r3.code = m.ConnectionTimeout, t3(r3);
-  }, e2)), () => {
-    clearTimeout(r2);
-  };
-};
-function T(e2) {
-  return T = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(e3) {
+function $(e2) {
+  return $ = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(e3) {
     return typeof e3;
   } : function(e3) {
     return e3 && "function" == typeof Symbol && e3.constructor === Symbol && e3 !== Symbol.prototype ? "symbol" : typeof e3;
-  }, T(e2);
+  }, $(e2);
 }
-function j(e2) {
+function T(e2) {
   var t3 = (function(e3, t4) {
-    if ("object" != T(e3) || !e3) return e3;
+    if ("object" != $(e3) || !e3) return e3;
     var r2 = e3[Symbol.toPrimitive];
     if (void 0 !== r2) {
       var n2 = r2.call(e3, t4 || "default");
-      if ("object" != T(n2)) return n2;
+      if ("object" != $(n2)) return n2;
       throw TypeError("@@toPrimitive must return a primitive value.");
     }
     return ("string" === t4 ? String : Number)(e3);
   })(e2, "string");
-  return "symbol" == T(t3) ? t3 : t3 + "";
+  return "symbol" == $(t3) ? t3 : t3 + "";
 }
-function N(e2, t3, r2) {
-  return (t3 = j(t3)) in e2 ? Object.defineProperty(e2, t3, { value: r2, enumerable: true, configurable: true, writable: true }) : e2[t3] = r2, e2;
+function x(e2, t3, r2) {
+  return (t3 = T(t3)) in e2 ? Object.defineProperty(e2, t3, { value: r2, enumerable: true, configurable: true, writable: true }) : e2[t3] = r2, e2;
 }
-function W(e2, t3) {
+function N(e2, t3) {
   var r2 = Object.keys(e2);
   if (Object.getOwnPropertySymbols) {
     var n2 = Object.getOwnPropertySymbols(e2);
@@ -1439,31 +1430,31 @@ function W(e2, t3) {
   }
   return r2;
 }
-function C(e2) {
+function j(e2) {
   for (var t3 = 1; t3 < arguments.length; t3++) {
     var r2 = null == arguments[t3] ? {} : arguments[t3];
-    t3 % 2 ? W(Object(r2), true).forEach(function(t4) {
-      N(e2, t4, r2[t4]);
-    }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(r2)) : W(Object(r2)).forEach(function(t4) {
+    t3 % 2 ? N(Object(r2), true).forEach(function(t4) {
+      x(e2, t4, r2[t4]);
+    }) : Object.getOwnPropertyDescriptors ? Object.defineProperties(e2, Object.getOwnPropertyDescriptors(r2)) : N(Object(r2)).forEach(function(t4) {
       Object.defineProperty(e2, t4, Object.getOwnPropertyDescriptor(r2, t4));
     });
   }
   return e2;
 }
 var q = (e2, t3, r2, n2, i2, o2) => {
-  let { destroy: s2, onDestroy: l2 } = n2;
+  let { destroy: s2, onDestroy: a2 } = n2;
   return (n3) => {
     if (!(e2 instanceof RegExp ? e2.test(n3.origin) : "*" === e2 || e2 === n3.origin)) return void i2(`Child: Handshake - Received SYN-ACK from origin ${n3.origin} which did not match expected origin ${e2}`);
     i2("Child: Handshake - Received SYN-ACK, responding with ACK");
-    let a2 = "null" === n3.origin ? "*" : n3.origin, u2 = { penpal: g.Ack, methodNames: Object.keys(t3), config: r2 };
-    window.parent.postMessage(u2, a2);
-    let c2 = { callTimeouts: o2, localName: "Child", local: window, remote: window.parent, originForSending: a2, originForReceiving: n3.origin }, p2 = O(c2, t3, i2);
-    l2(p2);
-    let d2 = {}, f2 = _(d2, c2, n3.data.methodNames, s2, i2);
-    return l2(f2), d2;
+    let l2 = "null" === n3.origin ? "*" : n3.origin, u2 = { penpal: m.Ack, methodNames: Object.keys(t3), config: r2 };
+    window.parent.postMessage(u2, l2);
+    let c2 = { callTimeouts: o2, localName: "Child", local: window, remote: window.parent, originForSending: l2, originForReceiving: n3.origin }, p2 = O(c2, t3, i2);
+    a2(p2);
+    let d2 = {}, f2 = k(d2, c2, n3.data.methodNames, s2, i2);
+    return a2(f2), d2;
   };
 };
-function x(e2, t3) {
+function C(e2, t3) {
   var r2;
   null == (r2 = console) || r2.warn(`[fnApp warn]: ${e2}`, t3);
 }
@@ -1471,52 +1462,52 @@ function I(e2, t3) {
   var r2;
   null == (r2 = console) || r2.error(`[fnApp error]: ${e2}`, t3);
 }
-var U = "_fn_all_event";
-var V = "事件订阅数量为空";
-function R(e2) {
-  return R = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(e3) {
+var R = "_fn_all_event";
+var U = "事件订阅数量为空";
+function V(e2) {
+  return V = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(e3) {
     return typeof e3;
   } : function(e3) {
     return e3 && "function" == typeof Symbol && e3.constructor === Symbol && e3 !== Symbol.prototype ? "symbol" : typeof e3;
-  }, R(e2);
+  }, V(e2);
 }
-function D(e2) {
+function z(e2) {
   var t3 = (function(e3, t4) {
-    if ("object" != R(e3) || !e3) return e3;
+    if ("object" != V(e3) || !e3) return e3;
     var r2 = e3[Symbol.toPrimitive];
     if (void 0 !== r2) {
       var n2 = r2.call(e3, t4 || "default");
-      if ("object" != R(n2)) return n2;
+      if ("object" != V(n2)) return n2;
       throw TypeError("@@toPrimitive must return a primitive value.");
     }
     return ("string" === t4 ? String : Number)(e3);
   })(e2, "string");
-  return "symbol" == R(t3) ? t3 : t3 + "";
+  return "symbol" == V(t3) ? t3 : t3 + "";
 }
-function z(e2, t3, r2) {
-  return (t3 = D(t3)) in e2 ? Object.defineProperty(e2, t3, { value: r2, enumerable: true, configurable: true, writable: true }) : e2[t3] = r2, e2;
+function D(e2, t3, r2) {
+  return (t3 = z(t3)) in e2 ? Object.defineProperty(e2, t3, { value: r2, enumerable: true, configurable: true, writable: true }) : e2[t3] = r2, e2;
 }
-var L = window.__POWERED_BY_FNAPP__ ? window.__FNAPP.inject.appEventObjMap : /* @__PURE__ */ new Map();
-var J = class {
+var W = window.__POWERED_BY_FNAPP__ ? window.__FNAPP.inject.appEventObjMap : /* @__PURE__ */ new Map();
+var L = class {
   constructor(e2, t3) {
-    z(this, "id", void 0), z(this, "appName", void 0), z(this, "eventObj", void 0), z(this, "getEventCallBackLength", (e3) => {
+    D(this, "id", void 0), D(this, "appName", void 0), D(this, "eventObj", void 0), D(this, "getEventCallBackLength", (e3) => {
       var t4;
       return (null == (t4 = this.eventObj[e3]) ? void 0 : t4.length) || 0;
-    }), this.id = e2, this.appName = t3, this.$clear(), L.get(this.id) || L.set(this.id, {}), this.eventObj = L.get(this.id);
+    }), this.id = e2, this.appName = t3, this.$clear(), W.get(this.id) || W.set(this.id, {}), this.eventObj = W.get(this.id);
   }
   $on(e2, t3) {
     let r2 = this.eventObj[e2];
     return r2 ? (r2.includes(t3) || r2.push(t3), this) : (this.eventObj[e2] = [t3], this);
   }
   $onAll(e2) {
-    return this.$on(U, e2);
+    return this.$on(R, e2);
   }
   $once(e2, t3) {
     t3.$__once = true, this.$on(e2, t3);
   }
   $off(e2, t3) {
     let r2 = this.eventObj[e2];
-    if (!e2 || !r2 || !r2.length) return x(`${e2} ${V}`), this;
+    if (!e2 || !r2 || !r2.length) return C(`${e2} ${U}`), this;
     let n2, i2 = r2.length;
     for (; i2--; ) if (n2 = r2[i2], n2 === t3) {
       r2.splice(i2, 1);
@@ -1525,14 +1516,14 @@ var J = class {
     return this;
   }
   $offAll(e2) {
-    return this.$off(U, e2);
+    return this.$off(R, e2);
   }
   $emit(e2, ...t3) {
     return e2 = `${this.appName}/${e2}`, this.$pureEmit(e2, ...t3);
   }
   $pureEmit(e2, ...t3) {
     let r2 = 0;
-    return L.forEach((n2) => {
+    return W.forEach((n2) => {
       if (n2[e2]) for (let i2 = n2[e2].length - 1; i2 >= 0; i2--) {
         r2++;
         let o2 = n2[e2][i2];
@@ -1543,37 +1534,37 @@ var J = class {
           I(e3);
         }
       }
-      if (n2._fn_all_event) for (let i2 = n2[U].length - 1; i2 >= 0; i2--) {
+      if (n2._fn_all_event) for (let i2 = n2[R].length - 1; i2 >= 0; i2--) {
         r2++;
-        let o2 = n2[U][i2];
-        o2.$__once && n2[U].splice(i2, 1);
+        let o2 = n2[R][i2];
+        o2.$__once && n2[R].splice(i2, 1);
         try {
           o2(...t3);
         } catch (e3) {
           I(e3);
         }
       }
-    }), (!e2 || 0 === r2) && x(`${e2} ${V}`), this;
+    }), e2 && 0 !== r2 || C(`${e2} ${U}`), this;
   }
   $clear() {
     var e2;
-    let t3 = null == (e2 = L.get(this.id)) ? {} : e2;
+    let t3 = null == (e2 = W.get(this.id)) ? {} : e2;
     return Object.keys(t3).forEach((e3) => delete t3[e3]), this;
   }
 };
-var H = function(e2, t3) {
-  return H = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(e3, t4) {
+var J = function(e2, t3) {
+  return J = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(e3, t4) {
     e3.__proto__ = t4;
   } || function(e3, t4) {
     for (var r2 in t4) Object.prototype.hasOwnProperty.call(t4, r2) && (e3[r2] = t4[r2]);
-  }, H(e2, t3);
+  }, J(e2, t3);
 };
-function Q(e2, t3) {
+function H(e2, t3) {
   if ("function" != typeof t3 && null !== t3) throw TypeError("Class extends value " + String(t3) + " is not a constructor or null");
   function r2() {
     this.constructor = e2;
   }
-  H(e2, t3), e2.prototype = null === t3 ? Object.create(t3) : (r2.prototype = t3.prototype, new r2());
+  J(e2, t3), e2.prototype = null === t3 ? Object.create(t3) : (r2.prototype = t3.prototype, new r2());
 }
 function B(e2) {
   var t3 = "function" == typeof Symbol && Symbol.iterator, r2 = t3 && e2[t3], n2 = 0;
@@ -1583,7 +1574,7 @@ function B(e2) {
   } };
   throw TypeError(t3 ? "Object is not iterable." : "Symbol.iterator is not defined.");
 }
-function Y(e2, t3) {
+function Q(e2, t3) {
   var r2 = "function" == typeof Symbol && e2[Symbol.iterator];
   if (!r2) return e2;
   var n2, i2, o2 = r2.call(e2), s2 = [];
@@ -1600,14 +1591,14 @@ function Y(e2, t3) {
   }
   return s2;
 }
-function G(e2, t3, r2) {
+function Y(e2, t3, r2) {
   if (r2 || 2 === arguments.length) for (var n2, i2 = 0, o2 = t3.length; i2 < o2; i2++) (n2 || !(i2 in t3)) && (n2 || (n2 = Array.prototype.slice.call(t3, 0, i2)), n2[i2] = t3[i2]);
   return e2.concat(n2 || Array.prototype.slice.call(t3));
 }
-function K(e2) {
+function G(e2) {
   return "function" == typeof e2;
 }
-var X = (function(e2) {
+var K = (function(e2) {
   var t3 = e2(function(e3) {
     Error.call(e3), e3.stack = Error().stack;
   });
@@ -1619,13 +1610,13 @@ var X = (function(e2) {
     }).join("\n  ") : "", this.name = "UnsubscriptionError", this.errors = t3;
   };
 });
-function Z(e2, t3) {
+function X(e2, t3) {
   if (e2) {
     var r2 = e2.indexOf(t3);
     0 <= r2 && e2.splice(r2, 1);
   }
 }
-var ee = (function() {
+var Z = (function() {
   function e2(e3) {
     this.initialTeardown = e3, this.closed = false, this._parentage = null, this._finalizers = null;
   }
@@ -1635,22 +1626,22 @@ var ee = (function() {
       this.closed = true;
       var o2 = this._parentage;
       if (o2) if (this._parentage = null, Array.isArray(o2)) try {
-        for (var s2 = B(o2), l2 = s2.next(); !l2.done; l2 = s2.next()) l2.value.remove(this);
+        for (var s2 = B(o2), a2 = s2.next(); !a2.done; a2 = s2.next()) a2.value.remove(this);
       } catch (t4) {
         e3 = { error: t4 };
       } finally {
         try {
-          l2 && !l2.done && (t3 = s2.return) && t3.call(s2);
+          a2 && !a2.done && (t3 = s2.return) && t3.call(s2);
         } finally {
           if (e3) throw e3.error;
         }
       }
       else o2.remove(this);
-      var a2 = this.initialTeardown;
-      if (K(a2)) try {
-        a2();
+      var l2 = this.initialTeardown;
+      if (G(l2)) try {
+        l2();
       } catch (e4) {
-        i2 = e4 instanceof X ? e4.errors : [e4];
+        i2 = e4 instanceof K ? e4.errors : [e4];
       }
       var u2 = this._finalizers;
       if (u2) {
@@ -1659,9 +1650,9 @@ var ee = (function() {
           for (var c2 = B(u2), p2 = c2.next(); !p2.done; p2 = c2.next()) {
             var d2 = p2.value;
             try {
-              re(d2);
+              te(d2);
             } catch (e4) {
-              i2 = null == i2 ? [] : i2, e4 instanceof X ? i2 = G(G([], Y(i2)), Y(e4.errors)) : i2.push(e4);
+              i2 = null == i2 ? [] : i2, e4 instanceof K ? i2 = Y(Y([], Q(i2)), Q(e4.errors)) : i2.push(e4);
             }
           }
         } catch (e4) {
@@ -1674,11 +1665,11 @@ var ee = (function() {
           }
         }
       }
-      if (i2) throw new X(i2);
+      if (i2) throw new K(i2);
     }
   }, e2.prototype.add = function(t3) {
     var r2;
-    if (t3 && t3 !== this) if (this.closed) re(t3);
+    if (t3 && t3 !== this) if (this.closed) te(t3);
     else {
       if (t3 instanceof e2) {
         if (t3.closed || t3._hasParent(this)) return;
@@ -1694,58 +1685,58 @@ var ee = (function() {
     this._parentage = Array.isArray(t3) ? (t3.push(e3), t3) : t3 ? [t3, e3] : e3;
   }, e2.prototype._removeParent = function(e3) {
     var t3 = this._parentage;
-    t3 === e3 ? this._parentage = null : Array.isArray(t3) && Z(t3, e3);
+    t3 === e3 ? this._parentage = null : Array.isArray(t3) && X(t3, e3);
   }, e2.prototype.remove = function(t3) {
     var r2 = this._finalizers;
-    r2 && Z(r2, t3), t3 instanceof e2 && t3._removeParent(this);
+    r2 && X(r2, t3), t3 instanceof e2 && t3._removeParent(this);
   }, e2.EMPTY = (function() {
     var t3 = new e2();
     return t3.closed = true, t3;
   })(), e2;
 })();
+function ee(e2) {
+  return e2 instanceof Z || e2 && "closed" in e2 && G(e2.remove) && G(e2.add) && G(e2.unsubscribe);
+}
 function te(e2) {
-  return e2 instanceof ee || e2 && "closed" in e2 && K(e2.remove) && K(e2.add) && K(e2.unsubscribe);
+  G(e2) ? e2() : e2.unsubscribe();
 }
-function re(e2) {
-  K(e2) ? e2() : e2.unsubscribe();
-}
-ee.EMPTY;
+Z.EMPTY;
+var re = null;
 var ne = null;
-var ie = null;
-var oe = void 0;
+var ie = void 0;
+var oe = false;
 var se = false;
-var le = false;
 var ae = { setTimeout: function(e2, t3) {
   var r2 = [...arguments].slice(2), n2 = ae.delegate;
-  return null != n2 && n2.setTimeout ? n2.setTimeout.apply(n2, G([e2, t3], Y(r2))) : setTimeout.apply(void 0, G([e2, t3], Y(r2)));
+  return null != n2 && n2.setTimeout ? n2.setTimeout.apply(n2, Y([e2, t3], Q(r2))) : setTimeout.apply(void 0, Y([e2, t3], Q(r2)));
 }, clearTimeout: function(e2) {
   var t3 = ae.delegate;
   return ((null == t3 ? void 0 : t3.clearTimeout) || clearTimeout)(e2);
 }, delegate: void 0 };
-function ue() {
+function le() {
 }
-var ce = pe("C", void 0, void 0);
-function pe(e2, t3, r2) {
+var ue = ce("C", void 0, void 0);
+function ce(e2, t3, r2) {
   return { kind: e2, value: t3, error: r2 };
 }
-var de = null;
-var fe = (function(e2) {
+var pe = null;
+var de = (function(e2) {
   function t3(t4) {
     var r2 = e2.call(this) || this;
-    return r2.isStopped = false, t4 ? (r2.destination = t4, te(t4) && t4.add(r2)) : r2.destination = we, r2;
+    return r2.isStopped = false, t4 ? (r2.destination = t4, ee(t4) && t4.add(r2)) : r2.destination = ge, r2;
   }
-  return Q(t3, e2), t3.create = function(e3, t4, r2) {
-    return new ge(e3, t4, r2);
+  return H(t3, e2), t3.create = function(e3, t4, r2) {
+    return new ye(e3, t4, r2);
   }, t3.prototype.next = function(e3) {
-    this.isStopped ? me((function(e4) {
-      return pe("N", e4, void 0);
+    this.isStopped ? be((function(e4) {
+      return ce("N", e4, void 0);
     })(e3), this) : this._next(e3);
   }, t3.prototype.error = function(e3) {
-    this.isStopped ? me((function(e4) {
-      return pe("E", void 0, e4);
+    this.isStopped ? be((function(e4) {
+      return ce("E", void 0, e4);
     })(e3), this) : (this.isStopped = true, this._error(e3));
   }, t3.prototype.complete = function() {
-    this.isStopped ? me(ce, this) : (this.isStopped = true, this._complete());
+    this.isStopped ? be(ue, this) : (this.isStopped = true, this._complete());
   }, t3.prototype.unsubscribe = function() {
     this.closed || (this.isStopped = true, e2.prototype.unsubscribe.call(this), this.destination = null);
   }, t3.prototype._next = function(e3) {
@@ -1763,12 +1754,12 @@ var fe = (function(e2) {
       this.unsubscribe();
     }
   }, t3;
-})(ee);
-var he = Function.prototype.bind;
-function ve(e2, t3) {
-  return he.call(e2, t3);
+})(Z);
+var fe = Function.prototype.bind;
+function he(e2, t3) {
+  return fe.call(e2, t3);
 }
-var ye = (function() {
+var ve = (function() {
   function e2(e3) {
     this.partialObserver = e3;
   }
@@ -1777,59 +1768,59 @@ var ye = (function() {
     if (t3.next) try {
       t3.next(e3);
     } catch (e4) {
-      be(e4);
+      me(e4);
     }
   }, e2.prototype.error = function(e3) {
     var t3 = this.partialObserver;
     if (t3.error) try {
       t3.error(e3);
     } catch (e4) {
-      be(e4);
+      me(e4);
     }
-    else be(e3);
+    else me(e3);
   }, e2.prototype.complete = function() {
     var e3 = this.partialObserver;
     if (e3.complete) try {
       e3.complete();
     } catch (e4) {
-      be(e4);
+      me(e4);
     }
   }, e2;
 })();
-var ge = (function(e2) {
+var ye = (function(e2) {
   function t3(t4, r2, n2) {
     var i2, o2, s2 = e2.call(this) || this;
-    K(t4) || !t4 ? i2 = { next: null == t4 ? void 0 : t4, error: null == r2 ? void 0 : r2, complete: null == n2 ? void 0 : n2 } : s2 && le ? ((o2 = Object.create(t4)).unsubscribe = function() {
+    G(t4) || !t4 ? i2 = { next: null == t4 ? void 0 : t4, error: null == r2 ? void 0 : r2, complete: null == n2 ? void 0 : n2 } : s2 && se ? ((o2 = Object.create(t4)).unsubscribe = function() {
       return s2.unsubscribe();
-    }, i2 = { next: t4.next && ve(t4.next, o2), error: t4.error && ve(t4.error, o2), complete: t4.complete && ve(t4.complete, o2) }) : i2 = t4;
-    return s2.destination = new ye(i2), s2;
+    }, i2 = { next: t4.next && he(t4.next, o2), error: t4.error && he(t4.error, o2), complete: t4.complete && he(t4.complete, o2) }) : i2 = t4;
+    return s2.destination = new ve(i2), s2;
   }
-  return Q(t3, e2), t3;
-})(fe);
-function be(e2) {
-  se ? (function(e3) {
-    se && de && (de.errorThrown = true, de.error = e3);
+  return H(t3, e2), t3;
+})(de);
+function me(e2) {
+  oe ? (function(e3) {
+    oe && pe && (pe.errorThrown = true, pe.error = e3);
   })(e2) : (function(e3) {
     ae.setTimeout(function() {
-      if (!ne) throw e3;
-      ne(e3);
+      if (!re) throw e3;
+      re(e3);
     });
   })(e2);
 }
-function me(e2, t3) {
-  var r2 = ie;
+function be(e2, t3) {
+  var r2 = ne;
   r2 && ae.setTimeout(function() {
     return r2(e2, t3);
   });
 }
-var we = { closed: true, next: ue, error: function(e2) {
+var ge = { closed: true, next: le, error: function(e2) {
   throw e2;
-}, complete: ue };
-var Ae = "function" == typeof Symbol && Symbol.observable || "@@observable";
-function Se(e2) {
+}, complete: le };
+var we = "function" == typeof Symbol && Symbol.observable || "@@observable";
+function Ae(e2) {
   return e2;
 }
-var Oe = (function() {
+var Se = (function() {
   function e2(e3) {
     e3 && (this._subscribe = e3);
   }
@@ -1838,16 +1829,16 @@ var Oe = (function() {
     return r2.source = this, r2.operator = t3, r2;
   }, e2.prototype.subscribe = function(e3, t3, r2) {
     var n2 = this, i2 = (function(e4) {
-      return e4 && e4 instanceof fe || (function(e5) {
-        return e5 && K(e5.next) && K(e5.error) && K(e5.complete);
-      })(e4) && te(e4);
-    })(e3) ? e3 : new ge(e3, t3, r2);
+      return e4 && e4 instanceof de || (function(e5) {
+        return e5 && G(e5.next) && G(e5.error) && G(e5.complete);
+      })(e4) && ee(e4);
+    })(e3) ? e3 : new ye(e3, t3, r2);
     return (function(e4) {
-      if (se) {
-        var t4 = !de;
-        if (t4 && (de = { errorThrown: false, error: null }), e4(), t4) {
-          var r3 = de, n3 = r3.errorThrown, i3 = r3.error;
-          if (de = null, n3) throw i3;
+      if (oe) {
+        var t4 = !pe;
+        if (t4 && (pe = { errorThrown: false, error: null }), e4(), t4) {
+          var r3 = pe, n3 = r3.errorThrown, i3 = r3.error;
+          if (pe = null, n3) throw i3;
         }
       } else e4();
     })(function() {
@@ -1857,13 +1848,13 @@ var Oe = (function() {
   }, e2.prototype._trySubscribe = function(e3) {
     try {
       return this._subscribe(e3);
-    } catch (b2) {
-      e3.error(b2);
+    } catch (ut2) {
+      e3.error(ut2);
     }
   }, e2.prototype.forEach = function(e3, t3) {
     var r2 = this;
-    return new (t3 = Pe(t3))(function(t4, n2) {
-      var i2 = new ge({ next: function(t5) {
+    return new (t3 = Oe(t3))(function(t4, n2) {
+      var i2 = new ye({ next: function(t5) {
         try {
           e3(t5);
         } catch (e4) {
@@ -1875,11 +1866,11 @@ var Oe = (function() {
   }, e2.prototype._subscribe = function(e3) {
     var t3;
     return null == (t3 = this.source) ? void 0 : t3.subscribe(e3);
-  }, e2.prototype[Ae] = function() {
+  }, e2.prototype[we] = function() {
     return this;
   }, e2.prototype.pipe = function() {
     return (function(e3) {
-      return 0 === e3.length ? Se : 1 === e3.length ? e3[0] : function(t3) {
+      return 0 === e3.length ? Ae : 1 === e3.length ? e3[0] : function(t3) {
         return e3.reduce(function(e4, t4) {
           return t4(e4);
         }, t3);
@@ -1887,7 +1878,7 @@ var Oe = (function() {
     })([...arguments])(this);
   }, e2.prototype.toPromise = function(e3) {
     var t3 = this;
-    return new (e3 = Pe(e3))(function(e4, r2) {
+    return new (e3 = Oe(e3))(function(e4, r2) {
       var n2;
       t3.subscribe(function(e5) {
         return n2 = e5;
@@ -1901,34 +1892,34 @@ var Oe = (function() {
     return new e2(t3);
   }, e2;
 })();
-function Pe(e2) {
+function Oe(e2) {
   var t3;
-  return null == (t3 = null == e2 ? oe : e2) ? Promise : t3;
+  return null == (t3 = null == e2 ? ie : e2) ? Promise : t3;
 }
 function Ee(e2, t3, r2, n2, i2, o2, s2) {
   try {
-    var l2 = e2[o2](s2), a2 = l2.value;
+    var a2 = e2[o2](s2), l2 = a2.value;
   } catch (e3) {
     return void r2(e3);
   }
-  l2.done ? t3(a2) : Promise.resolve(a2).then(n2, i2);
+  a2.done ? t3(l2) : Promise.resolve(l2).then(n2, i2);
 }
-function Me(e2) {
+function Pe(e2) {
   return function() {
     var t3 = this, r2 = arguments;
     return new Promise(function(n2, i2) {
       var o2 = e2.apply(t3, r2);
       function s2(e3) {
-        Ee(o2, n2, i2, s2, l2, "next", e3);
+        Ee(o2, n2, i2, s2, a2, "next", e3);
       }
-      function l2(e3) {
-        Ee(o2, n2, i2, s2, l2, "throw", e3);
+      function a2(e3) {
+        Ee(o2, n2, i2, s2, a2, "throw", e3);
       }
       s2(void 0);
     });
   };
 }
-var Fe = (e2 = {}) => {
+var _e = (e2 = {}) => {
   let { parentOrigin: t3 = "*", timeout: r2, debug: n2 = false, config: i2 = {} } = e2, o2 = /* @__PURE__ */ ((e3) => (...t4) => {
     e3 && console.log("[Penpal]", ...t4);
   })(n2), s2 = /* @__PURE__ */ ((e3, t4) => {
@@ -1940,19 +1931,27 @@ var Fe = (e2 = {}) => {
     }, onDestroy(e4) {
       n3 ? e4() : r3.push(e4);
     } };
-  })("App", o2), { destroy: l2, onDestroy: a2 } = s2;
+  })("App", o2), { destroy: a2, onDestroy: l2 } = s2;
   return { promise: new Promise((n3, u2) => {
-    let c2 = k(r2, l2), p2 = (r3) => {
+    let c2 = ((e3, t4) => {
+      let r3;
+      return void 0 !== e3 && (r3 = window.setTimeout(() => {
+        let r4 = /* @__PURE__ */ Error(`Connection timed out after ${e3}ms`);
+        r4.code = g.ConnectionTimeout, t4(r4);
+      }, e3)), () => {
+        clearTimeout(r3);
+      };
+    })(r2, a2), p2 = (r3) => {
       if ((() => {
         try {
           clearTimeout(void 0);
-        } catch (g2) {
+        } catch (lt2) {
           return false;
         }
         return true;
-      })() && r3.source === parent && r3.data && r3.data.penpal === g.SynAck) {
-        let l3 = r3.data, a3 = new J(l3.id, l3.appName), u3 = new J(l3.id + "/api", l3.appName), d2 = l3.id, f2 = {}, h2 = (e3) => "api/" + e3, v2 = { $emit: (e3, ...t4) => {
-          a3.getEventCallBackLength(e3) > 0 ? a3.$pureEmit(e3, ...t4) : null == f2 || f2.$off(e3, () => {
+      })() && r3.source === parent && r3.data && r3.data.penpal === m.SynAck) {
+        let a3 = r3.data, l3 = new L(a3.id, a3.appName), u3 = new L(a3.id + "/api", a3.appName), d2 = a3.id, f2 = {}, h2 = (e3) => "api/" + e3, v2 = { $emit: (e3, ...t4) => {
+          l3.getEventCallBackLength(e3) > 0 ? l3.$pureEmit(e3, ...t4) : null == f2 || f2.$off(e3, () => {
           }, true);
         }, onQueryResult: (e3) => {
           u3.$pureEmit(h2(e3.reqid), e3);
@@ -1962,27 +1961,27 @@ var Fe = (e2 = {}) => {
           u3.$on(r4, function e4(n4) {
             t4.next(n4), n4.reqid && "succ" === n4.result && (t4.complete(), u3.$off(r4, e4));
           });
-        }, g2 = $(v2), b2 = q(t3, g2, C(C({}, i2), {}, { postmateVersion: "0.1.5" }), s2, o2, e2.callTimeouts)(r3), m2 = {}, w2 = b2.bus;
+        }, m2 = M(v2), b2 = q(t3, m2, j(j({}, i2), {}, { postmateVersion: "0.1.6" }), s2, o2, e2.callTimeouts)(r3), g2 = {}, w2 = b2.bus;
         if (w2) {
           let e3 = (e4, t4, r4) => {
-            r4 ? (t4.$__once = true, a3.$once(e4, t4)) : a3.$on(e4, t4), m2[e4] ? m2[e4].push(t4) : (m2[e4] = [t4], w2.$on(e4, d2));
+            r4 ? (t4.$__once = true, l3.$once(e4, t4)) : l3.$on(e4, t4), g2[e4] ? g2[e4].push(t4) : (g2[e4] = [t4], w2.$on(e4, d2));
           };
           Object.assign(f2, w2, { $on: e3, $off: (e4, t4, r4) => {
             var n4;
-            if (m2[e4]) {
-              let r5 = m2[e4].indexOf(t4);
-              r5 > -1 && (m2[e4].splice(r5, 1), a3.$off(e4, t4));
+            if (g2[e4]) {
+              let r5 = g2[e4].indexOf(t4);
+              r5 > -1 && (g2[e4].splice(r5, 1), l3.$off(e4, t4));
             }
-            r4 && delete m2[e4], null != (n4 = m2[e4]) && n4.length || (w2.$off(e4, d2), delete m2[e4]);
+            r4 && delete g2[e4], null != (n4 = g2[e4]) && n4.length || (w2.$off(e4, d2), delete g2[e4]);
           }, $once: (t4, r4) => {
             e3(t4, r4, true);
           } });
         }
-        let S2 = C(C({}, b2), {}, { bus: f2, query: (function() {
-          var e3 = Me(function* (e4, t4) {
+        let S2 = j(j({}, b2), {}, { bus: f2, query: (function() {
+          var e3 = Pe(function* (e4, t4) {
             let r4 = (null == e4 ? void 0 : e4.reqid) || (yield b2.genReqId());
             return new Promise((n4, i3) => {
-              b2.query(C(C({}, e4), {}, { reqid: r4 }), t4).then((e5) => {
+              b2.query(j(j({}, e4), {}, { reqid: r4 }), t4).then((e5) => {
                 "succ" === (null == e5 ? void 0 : e5.result) ? n4(e5) : i3(e5);
               });
             });
@@ -1991,9 +1990,9 @@ var Fe = (e2 = {}) => {
             return e3.apply(this, arguments);
           };
         })(), createObservableQuery: (function() {
-          var e3 = Me(function* (e4, t4 = {}) {
-            let r4 = (null == e4 ? void 0 : e4.reqid) || (yield b2.genReqId()), n4 = new Oe(y2(r4));
-            return b2.query(C(C({}, e4), {}, { reqid: r4 }), C(C({}, t4), {}, { observable: true })), n4;
+          var e3 = Pe(function* (e4, t4 = {}) {
+            let r4 = (null == e4 ? void 0 : e4.reqid) || (yield b2.genReqId()), n4 = new Se(y2(r4));
+            return b2.query(j(j({}, e4), {}, { reqid: r4 }), j(j({}, t4), {}, { observable: true })), n4;
           });
           return function(t4) {
             return e3.apply(this, arguments);
@@ -2004,67 +2003,433 @@ var Fe = (e2 = {}) => {
     };
     window.addEventListener(A.Message, p2), (() => {
       o2("Child: Handshake - Sending SYN");
-      let e3 = { penpal: g.Syn }, r3 = t3 instanceof RegExp ? "*" : t3;
+      let e3 = { penpal: m.Syn }, r3 = t3 instanceof RegExp ? "*" : t3;
       window.parent.postMessage(e3, r3);
-    })(), a2((e3) => {
+    })(), l2((e3) => {
       window.removeEventListener(A.Message, p2), e3 && u2(e3);
     });
   }), destroy() {
-    l2();
+    a2();
   } };
 };
-var $e = "trimjs-extension-host";
-function _e() {
-  return "undefined" != typeof crypto && "function" == typeof crypto.randomUUID ? crypto.randomUUID() : `web-ext-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+var Fe = function(e2, t3) {
+  return Fe = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(e3, t4) {
+    e3.__proto__ = t4;
+  } || function(e3, t4) {
+    for (var r2 in t4) Object.prototype.hasOwnProperty.call(t4, r2) && (e3[r2] = t4[r2]);
+  }, Fe(e2, t3);
+};
+function Me(e2, t3) {
+  if ("function" != typeof t3 && null !== t3) throw new TypeError("Class extends value " + String(t3) + " is not a constructor or null");
+  function r2() {
+    this.constructor = e2;
+  }
+  Fe(e2, t3), e2.prototype = null === t3 ? Object.create(t3) : (r2.prototype = t3.prototype, new r2());
 }
 function ke(e2) {
-  if (!e2 || "object" != typeof e2) return false;
-  const t3 = e2;
-  return t3.source === $e && 1 === t3.version && "string" == typeof t3.requestId && ("request" === t3.kind || "response" === t3.kind || "event" === t3.kind);
+  var t3 = "function" == typeof Symbol && Symbol.iterator, r2 = t3 && e2[t3], n2 = 0;
+  if (r2) return r2.call(e2);
+  if (e2 && "number" == typeof e2.length) return { next: function() {
+    return e2 && n2 >= e2.length && (e2 = void 0), { value: e2 && e2[n2++], done: !e2 };
+  } };
+  throw new TypeError(t3 ? "Object is not iterable." : "Symbol.iterator is not defined.");
 }
-function Te(e2) {
+function $e(e2, t3) {
+  var r2 = "function" == typeof Symbol && e2[Symbol.iterator];
+  if (!r2) return e2;
+  var n2, i2, o2 = r2.call(e2), s2 = [];
+  try {
+    for (; (void 0 === t3 || t3-- > 0) && !(n2 = o2.next()).done; ) s2.push(n2.value);
+  } catch (a2) {
+    i2 = { error: a2 };
+  } finally {
+    try {
+      n2 && !n2.done && (r2 = o2.return) && r2.call(o2);
+    } finally {
+      if (i2) throw i2.error;
+    }
+  }
+  return s2;
+}
+function Te(e2, t3, r2) {
+  if (r2 || 2 === arguments.length) for (var n2, i2 = 0, o2 = t3.length; i2 < o2; i2++) !n2 && i2 in t3 || (n2 || (n2 = Array.prototype.slice.call(t3, 0, i2)), n2[i2] = t3[i2]);
+  return e2.concat(n2 || Array.prototype.slice.call(t3));
+}
+function xe(e2) {
+  return "function" == typeof e2;
+}
+var Ne;
+var je;
+var qe = (Ne = function(e2) {
+  return function(t3) {
+    e2(this), this.message = t3 ? t3.length + " errors occurred during unsubscription:\n" + t3.map(function(e3, t4) {
+      return t4 + 1 + ") " + e3.toString();
+    }).join("\n  ") : "", this.name = "UnsubscriptionError", this.errors = t3;
+  };
+}, (je = Ne(function(e2) {
+  Error.call(e2), e2.stack = new Error().stack;
+})).prototype = Object.create(Error.prototype), je.prototype.constructor = je, je);
+function Ce(e2, t3) {
+  if (e2) {
+    var r2 = e2.indexOf(t3);
+    0 <= r2 && e2.splice(r2, 1);
+  }
+}
+var Ie = (function() {
+  function e2(e3) {
+    this.initialTeardown = e3, this.closed = false, this._parentage = null, this._finalizers = null;
+  }
+  var t3;
+  return e2.prototype.unsubscribe = function() {
+    var e3, t4, r2, n2, i2;
+    if (!this.closed) {
+      this.closed = true;
+      var o2 = this._parentage;
+      if (o2) if (this._parentage = null, Array.isArray(o2)) try {
+        for (var s2 = ke(o2), a2 = s2.next(); !a2.done; a2 = s2.next()) a2.value.remove(this);
+      } catch (f2) {
+        e3 = { error: f2 };
+      } finally {
+        try {
+          a2 && !a2.done && (t4 = s2.return) && t4.call(s2);
+        } finally {
+          if (e3) throw e3.error;
+        }
+      }
+      else o2.remove(this);
+      var l2 = this.initialTeardown;
+      if (xe(l2)) try {
+        l2();
+      } catch (lt2) {
+        i2 = lt2 instanceof qe ? lt2.errors : [lt2];
+      }
+      var u2 = this._finalizers;
+      if (u2) {
+        this._finalizers = null;
+        try {
+          for (var c2 = ke(u2), p2 = c2.next(); !p2.done; p2 = c2.next()) {
+            var d2 = p2.value;
+            try {
+              Ue(d2);
+            } catch (h2) {
+              i2 = null != i2 ? i2 : [], h2 instanceof qe ? i2 = Te(Te([], $e(i2)), $e(h2.errors)) : i2.push(h2);
+            }
+          }
+        } catch (v2) {
+          r2 = { error: v2 };
+        } finally {
+          try {
+            p2 && !p2.done && (n2 = c2.return) && n2.call(c2);
+          } finally {
+            if (r2) throw r2.error;
+          }
+        }
+      }
+      if (i2) throw new qe(i2);
+    }
+  }, e2.prototype.add = function(t4) {
+    var r2;
+    if (t4 && t4 !== this) if (this.closed) Ue(t4);
+    else {
+      if (t4 instanceof e2) {
+        if (t4.closed || t4._hasParent(this)) return;
+        t4._addParent(this);
+      }
+      (this._finalizers = null !== (r2 = this._finalizers) && void 0 !== r2 ? r2 : []).push(t4);
+    }
+  }, e2.prototype._hasParent = function(e3) {
+    var t4 = this._parentage;
+    return t4 === e3 || Array.isArray(t4) && t4.includes(e3);
+  }, e2.prototype._addParent = function(e3) {
+    var t4 = this._parentage;
+    this._parentage = Array.isArray(t4) ? (t4.push(e3), t4) : t4 ? [t4, e3] : e3;
+  }, e2.prototype._removeParent = function(e3) {
+    var t4 = this._parentage;
+    t4 === e3 ? this._parentage = null : Array.isArray(t4) && Ce(t4, e3);
+  }, e2.prototype.remove = function(t4) {
+    var r2 = this._finalizers;
+    r2 && Ce(r2, t4), t4 instanceof e2 && t4._removeParent(this);
+  }, e2.EMPTY = ((t3 = new e2()).closed = true, t3), e2;
+})();
+Ie.EMPTY;
+function Re(e2) {
+  return e2 instanceof Ie || e2 && "closed" in e2 && xe(e2.remove) && xe(e2.add) && xe(e2.unsubscribe);
+}
+function Ue(e2) {
+  xe(e2) ? e2() : e2.unsubscribe();
+}
+var Ve = null;
+var ze = null;
+var De = void 0;
+var We = false;
+var Le = false;
+var Je = { setTimeout: function(e2, t3) {
+  for (var r2 = [], n2 = 2; n2 < arguments.length; n2++) r2[n2 - 2] = arguments[n2];
+  var i2 = Je.delegate;
+  return (null == i2 ? void 0 : i2.setTimeout) ? i2.setTimeout.apply(i2, Te([e2, t3], $e(r2))) : setTimeout.apply(void 0, Te([e2, t3], $e(r2)));
+}, clearTimeout: function(e2) {
+  var t3 = Je.delegate;
+  return ((null == t3 ? void 0 : t3.clearTimeout) || clearTimeout)(e2);
+}, delegate: void 0 };
+function He() {
+}
+var Be = Qe("C", void 0, void 0);
+function Qe(e2, t3, r2) {
+  return { kind: e2, value: t3, error: r2 };
+}
+var Ye = null;
+var Ge = (function(e2) {
+  function t3(t4) {
+    var r2 = e2.call(this) || this;
+    return r2.isStopped = false, t4 ? (r2.destination = t4, Re(t4) && t4.add(r2)) : r2.destination = nt, r2;
+  }
+  return Me(t3, e2), t3.create = function(e3, t4, r2) {
+    return new et(e3, t4, r2);
+  }, t3.prototype.next = function(e3) {
+    this.isStopped ? rt((function(e4) {
+      return Qe("N", e4, void 0);
+    })(e3), this) : this._next(e3);
+  }, t3.prototype.error = function(e3) {
+    this.isStopped ? rt(Qe("E", void 0, e3), this) : (this.isStopped = true, this._error(e3));
+  }, t3.prototype.complete = function() {
+    this.isStopped ? rt(Be, this) : (this.isStopped = true, this._complete());
+  }, t3.prototype.unsubscribe = function() {
+    this.closed || (this.isStopped = true, e2.prototype.unsubscribe.call(this), this.destination = null);
+  }, t3.prototype._next = function(e3) {
+    this.destination.next(e3);
+  }, t3.prototype._error = function(e3) {
+    try {
+      this.destination.error(e3);
+    } finally {
+      this.unsubscribe();
+    }
+  }, t3.prototype._complete = function() {
+    try {
+      this.destination.complete();
+    } finally {
+      this.unsubscribe();
+    }
+  }, t3;
+})(Ie);
+var Ke = Function.prototype.bind;
+function Xe(e2, t3) {
+  return Ke.call(e2, t3);
+}
+var Ze = (function() {
+  function e2(e3) {
+    this.partialObserver = e3;
+  }
+  return e2.prototype.next = function(e3) {
+    var t3 = this.partialObserver;
+    if (t3.next) try {
+      t3.next(e3);
+    } catch (r2) {
+      tt(r2);
+    }
+  }, e2.prototype.error = function(e3) {
+    var t3 = this.partialObserver;
+    if (t3.error) try {
+      t3.error(e3);
+    } catch (r2) {
+      tt(r2);
+    }
+    else tt(e3);
+  }, e2.prototype.complete = function() {
+    var e3 = this.partialObserver;
+    if (e3.complete) try {
+      e3.complete();
+    } catch (t3) {
+      tt(t3);
+    }
+  }, e2;
+})();
+var et = (function(e2) {
+  function t3(t4, r2, n2) {
+    var i2, o2, s2 = e2.call(this) || this;
+    xe(t4) || !t4 ? i2 = { next: null != t4 ? t4 : void 0, error: null != r2 ? r2 : void 0, complete: null != n2 ? n2 : void 0 } : s2 && Le ? ((o2 = Object.create(t4)).unsubscribe = function() {
+      return s2.unsubscribe();
+    }, i2 = { next: t4.next && Xe(t4.next, o2), error: t4.error && Xe(t4.error, o2), complete: t4.complete && Xe(t4.complete, o2) }) : i2 = t4;
+    return s2.destination = new Ze(i2), s2;
+  }
+  return Me(t3, e2), t3;
+})(Ge);
+function tt(e2) {
+  var t3;
+  We ? (t3 = e2, We && Ye && (Ye.errorThrown = true, Ye.error = t3)) : (function(e3) {
+    Je.setTimeout(function() {
+      if (!Ve) throw e3;
+      Ve(e3);
+    });
+  })(e2);
+}
+function rt(e2, t3) {
+  var r2 = ze;
+  r2 && Je.setTimeout(function() {
+    return r2(e2, t3);
+  });
+}
+var nt = { closed: true, next: He, error: function(e2) {
+  throw e2;
+}, complete: He };
+var it = "function" == typeof Symbol && Symbol.observable || "@@observable";
+function ot(e2) {
+  return e2;
+}
+var st = (function() {
+  function e2(e3) {
+    e3 && (this._subscribe = e3);
+  }
+  return e2.prototype.lift = function(t3) {
+    var r2 = new e2();
+    return r2.source = this, r2.operator = t3, r2;
+  }, e2.prototype.subscribe = function(e3, t3, r2) {
+    var n2, i2 = this, o2 = (n2 = e3) && n2 instanceof Ge || (function(e4) {
+      return e4 && xe(e4.next) && xe(e4.error) && xe(e4.complete);
+    })(n2) && Re(n2) ? e3 : new et(e3, t3, r2);
+    return (function(e4) {
+      if (We) {
+        var t4 = !Ye;
+        if (t4 && (Ye = { errorThrown: false, error: null }), e4(), t4) {
+          var r3 = Ye, n3 = r3.errorThrown, i3 = r3.error;
+          if (Ye = null, n3) throw i3;
+        }
+      } else e4();
+    })(function() {
+      var e4 = i2, t4 = e4.operator, r3 = e4.source;
+      o2.add(t4 ? t4.call(o2, r3) : r3 ? i2._subscribe(o2) : i2._trySubscribe(o2));
+    }), o2;
+  }, e2.prototype._trySubscribe = function(e3) {
+    try {
+      return this._subscribe(e3);
+    } catch (t3) {
+      e3.error(t3);
+    }
+  }, e2.prototype.forEach = function(e3, t3) {
+    var r2 = this;
+    return new (t3 = at(t3))(function(t4, n2) {
+      var i2 = new et({ next: function(t5) {
+        try {
+          e3(t5);
+        } catch (r3) {
+          n2(r3), i2.unsubscribe();
+        }
+      }, error: n2, complete: t4 });
+      r2.subscribe(i2);
+    });
+  }, e2.prototype._subscribe = function(e3) {
+    var t3;
+    return null === (t3 = this.source) || void 0 === t3 ? void 0 : t3.subscribe(e3);
+  }, e2.prototype[it] = function() {
+    return this;
+  }, e2.prototype.pipe = function() {
+    for (var e3, t3 = [], r2 = 0; r2 < arguments.length; r2++) t3[r2] = arguments[r2];
+    return (0 === (e3 = t3).length ? ot : 1 === e3.length ? e3[0] : function(t4) {
+      return e3.reduce(function(e4, t5) {
+        return t5(e4);
+      }, t4);
+    })(this);
+  }, e2.prototype.toPromise = function(e3) {
+    var t3 = this;
+    return new (e3 = at(e3))(function(e4, r2) {
+      var n2;
+      t3.subscribe(function(e5) {
+        return n2 = e5;
+      }, function(e5) {
+        return r2(e5);
+      }, function() {
+        return e4(n2);
+      });
+    });
+  }, e2.create = function(t3) {
+    return new e2(t3);
+  }, e2;
+})();
+function at(e2) {
+  var t3;
+  return null !== (t3 = null != e2 ? e2 : De) && void 0 !== t3 ? t3 : Promise;
+}
+function lt(e2, t3, r2, n2, i2, o2, s2) {
+  try {
+    var a2 = e2[o2](s2), l2 = a2.value;
+  } catch (e3) {
+    return void r2(e3);
+  }
+  a2.done ? t3(l2) : Promise.resolve(l2).then(n2, i2);
+}
+function ut(e2) {
+  return function() {
+    var t3 = this, r2 = arguments;
+    return new Promise(function(n2, i2) {
+      var o2 = e2.apply(t3, r2);
+      function s2(e3) {
+        lt(o2, n2, i2, s2, a2, "next", e3);
+      }
+      function a2(e3) {
+        lt(o2, n2, i2, s2, a2, "throw", e3);
+      }
+      s2(void 0);
+    });
+  };
+}
+function ct() {
+  return typeof crypto < "u" && "function" == typeof crypto.randomUUID ? crypto.randomUUID() : `ext-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+function pt(e2, t3, r2 = ct()) {
+  return { source: "trimjs-extension-host", version: 1, kind: "request", requestId: r2, payload: { method: e2, params: t3 } };
+}
+function dt(e2) {
+  if (!e2 || "object" != typeof e2) return false;
+  let t3 = e2;
+  return "trimjs-extension-host" === t3.source && 1 === t3.version && "string" == typeof t3.requestId && ("request" === t3.kind || "response" === t3.kind || "event" === t3.kind);
+}
+function ft(e2) {
+  return dt(e2) && "response" === e2.kind;
+}
+function ht(e2) {
+  return dt(e2) && "event" === e2.kind;
+}
+function vt(e2) {
   const t3 = /* @__PURE__ */ new Error(`NotSupportedInExtensionHost: ${e2}`);
   throw t3.code = "NotSupportedInExtensionHost", t3;
 }
-function je(e2) {
-  var t3;
-  const r2 = null !== (t3 = null == e2 ? void 0 : e2.timeoutMs) && void 0 !== t3 ? t3 : 1500, n2 = /* @__PURE__ */ new Map(), i2 = /* @__PURE__ */ new Set(), o2 = (e3) => {
-    if (ke(t4 = e3.data) && "response" === t4.kind) {
-      const t5 = n2.get(e3.data.requestId);
-      if (!t5) return;
-      return n2.delete(e3.data.requestId), clearTimeout(t5.timeoutId), void t5.resolve(e3.data);
-    }
-    var t4;
-    (function(e4) {
-      return ke(e4) && "event" === e4.kind;
-    })(e3.data) && i2.forEach((t5) => {
-      t5(e3.data);
+function yt(e2) {
+  return (function(e3, t3) {
+    var r2;
+    let n2 = null == (r2 = null == t3 ? void 0 : t3.timeoutMs) ? 1500 : r2, i2 = /* @__PURE__ */ new Map(), o2 = /* @__PURE__ */ new Set(), s2 = false, a2 = e3.addMessageListener((e4) => {
+      if (ft(e4)) {
+        var t4, r3;
+        let n3 = i2.get(e4.requestId);
+        if (!n3) return;
+        i2.delete(e4.requestId), void 0 !== n3.timeoutId && clearTimeout(n3.timeoutId), e4.payload.ok ? n3.resolve(e4) : n3.reject(Error(null == (t4 = null == (r3 = e4.payload.error) ? void 0 : r3.message) ? "Bridge request failed" : t4));
+      } else ht(e4) && o2.forEach((t5) => t5(e4));
     });
-  };
-  return window.addEventListener("message", o2), { request: (e3, t4, i3) => s(function* () {
-    const o3 = (function(e4, t5) {
-      return { source: $e, version: 1, kind: "request", requestId: _e(), payload: { method: e4, params: t5 } };
-    })(e3, t4), s2 = yield new Promise((t5, s3) => {
-      let l3;
-      const a3 = i3 && "timeoutMs" in i3 ? i3.timeoutMs : r2;
-      "number" == typeof a3 && a3 >= 0 && (l3 = setTimeout(() => {
-        n2.delete(o3.requestId), s3(/* @__PURE__ */ new Error(`Extension host timeout while calling ${e3}`));
-      }, a3)), n2.set(o3.requestId, { resolve: t5, reject: s3, timeoutId: l3 }), window.postMessage(o3, "*");
-    });
-    var l2, a2;
-    if (!s2.payload.ok) throw new Error(null !== (l2 = null === (a2 = s2.payload.error) || void 0 === a2 ? void 0 : a2.message) && void 0 !== l2 ? l2 : `Extension host request failed: ${e3}`);
-    return s2.payload.result;
-  })(), onEvent: (e3) => (i2.add(e3), () => {
-    i2.delete(e3);
-  }), destroy() {
-    window.removeEventListener("message", o2), n2.forEach((e3) => {
-      clearTimeout(e3.timeoutId), e3.reject(/* @__PURE__ */ new Error("Extension bridge destroyed"));
-    }), n2.clear(), i2.clear();
-  } };
+    return { request: (t4, r3, o3) => ut(function* () {
+      if (s2) throw Error("Bridge destroyed");
+      let a3 = pt(t4, r3, null == o3 ? void 0 : o3.requestId), l2 = o3 && "timeoutMs" in o3 ? o3.timeoutMs : n2;
+      return (yield new Promise((r4, n3) => {
+        let o4;
+        "number" == typeof l2 && l2 >= 0 && (o4 = setTimeout(() => {
+          i2.delete(a3.requestId), n3(/* @__PURE__ */ Error(`Bridge request timed out: ${t4}`));
+        }, l2)), i2.set(a3.requestId, { resolve: r4, reject: n3, timeoutId: o4 });
+        try {
+          e3.postMessage(a3);
+        } catch (e4) {
+          i2.delete(a3.requestId), void 0 !== o4 && clearTimeout(o4), n3(e4);
+        }
+      })).payload.result;
+    })(), onEvent: (e4) => (o2.add(e4), () => o2.delete(e4)), destroy() {
+      s2 || (s2 = true, null == a2 || a2(), i2.forEach((e4) => {
+        void 0 !== e4.timeoutId && clearTimeout(e4.timeoutId), e4.reject(/* @__PURE__ */ Error("Bridge destroyed"));
+      }), i2.clear(), o2.clear());
+    } };
+  })({ postMessage: (e3) => window.postMessage(e3, "*"), addMessageListener: (e3) => {
+    const t3 = (t4) => e3(t4.data);
+    return window.addEventListener("message", t3), () => window.removeEventListener("message", t3);
+  } }, l({ timeoutMs: 5e3 }, e2));
 }
-function Ne() {
-  return (Ne = s(function* (e2) {
-    const t3 = je();
+function mt() {
+  return (mt = s(function* (e2) {
+    const t3 = yt();
     try {
       var r2;
       const i2 = yield t3.request("handshake", { debug: null !== (r2 = null == e2 ? void 0 : e2.debug) && void 0 !== r2 && r2 }, { timeoutMs: 5e3 });
@@ -2076,46 +2441,134 @@ function Ne() {
     }
   })).apply(this, arguments);
 }
-function We() {
-  return We = s(function* () {
-    const e2 = je(), t3 = /* @__PURE__ */ new Map();
-    e2.onEvent((e3) => {
-      const r3 = t3.get(e3.payload.event);
-      null == r3 || r3.forEach((t4) => {
-        t4(e3.payload.data);
+function bt() {
+  return bt = s(function* (e2) {
+    const t3 = yt(), r2 = /* @__PURE__ */ (function(e3) {
+      const t4 = /* @__PURE__ */ new Set();
+      let r3 = false;
+      return { query: (n3, i3) => new st((o3) => {
+        if (r3) return void o3.error(/* @__PURE__ */ new Error("Extension connection closed"));
+        const s2 = ct();
+        let a3 = false, l2 = false;
+        const u3 = (e4) => o3.error(e4);
+        t4.add(u3);
+        const c3 = e3.onEvent((e4) => {
+          if ("host/disconnected" === e4.payload.event) return l2 = true, void u3(/* @__PURE__ */ new Error("Extension background disconnected; start a new query"));
+          if ("query/stream" !== e4.payload.event) return;
+          const t5 = e4.payload.data;
+          t5.streamId === s2 && ("next" === t5.type ? o3.next(t5.value) : (a3 = true, "complete" === t5.type ? o3.complete() : o3.error(new Error(t5.message))));
+        });
+        return e3.request("query/stream/start", { streamId: s2, params: n3, config: { timeout: null == i3 ? void 0 : i3.timeout } }).catch((e4) => {
+          o3.closed || o3.error(e4);
+        }), () => {
+          c3(), t4.delete(u3), a3 || l2 || e3.request("query/stream/stop", { streamId: s2 }).catch(() => {
+          });
+        };
+      }), close() {
+        r3 = true;
+        for (const e4 of [...t4]) e4(/* @__PURE__ */ new Error("Extension connection closed"));
+      } };
+    })(t3), n2 = (e3, t4) => {
+      window.alert(`开发环境模拟（未执行 NAS 操作）
+${e3}
+${JSON.stringify(null != t4 ? t4 : {}, null, 2)}`);
+    }, i2 = /* @__PURE__ */ new Map();
+    t3.onEvent((e3) => {
+      const t4 = i2.get(e3.payload.event);
+      null == t4 || t4.forEach((t5) => {
+        t5(e3.payload.data);
       });
-    }), yield e2.request("handshake", {}, { timeoutMs: 5e3 });
-    const r2 = yield e2.request("getPlatformConfig", {}), n2 = { bus: { $on(r3, n3) {
+    }), yield t3.request("handshake", {}, { timeoutMs: 5e3 });
+    const o2 = yield t3.request("getPlatformConfig", {}), a2 = (function(e3) {
+      const t4 = (r3 = s(function* (e4, t5) {
+        try {
+          return { code: 0, msg: "", data: yield t5() };
+        } catch (r4) {
+          const t6 = r4 instanceof Error ? r4.message : String(r4), n4 = null == r4 ? void 0 : r4.code;
+          return { code: "cancel" === t6 ? -1 : "number" == typeof n4 ? n4 : 1, msg: "cancel" === t6 ? "Cancelled" : t6, data: e4 };
+        }
+      }), function(e4, t5) {
+        return r3.apply(this, arguments);
+      });
+      var r3;
+      const n3 = (i3 = s(function* (t5, r4) {
+        const n4 = yield e3.request(t5, r4);
+        if (0 !== n4.code) throw Object.assign(new Error(n4.msg), { code: n4.code });
+        return n4.data;
+      }), function(e4, t5) {
+        return i3.apply(this, arguments);
+      });
       var i3;
-      const o3 = null !== (i3 = t3.get(r3)) && void 0 !== i3 ? i3 : /* @__PURE__ */ new Set(), s2 = 0 === o3.size;
-      o3.add(n3), t3.set(r3, o3), s2 && e2.request("subscribe", { event: r3 });
-    }, $off(r3, n3) {
-      const i3 = t3.get(r3);
-      i3 && (i3.delete(n3), 0 === i3.size && (t3.delete(r3), e2.request("unsubscribe", { event: r3 })));
+      const o3 = function(t5) {
+        var r4;
+        let i4 = arguments.length > 1 && void 0 !== arguments[1] && arguments[1];
+        if (!(null === (r4 = e3.appName) || void 0 === r4 ? void 0 : r4.trim())) throw new Error("File authorization requires TrimApp({ appName })");
+        return n3("fileAuthorization/prepare", { appName: e3.appName, shared: t5, loadExistingPaths: i4 });
+      }, a3 = (u3 = s(function* (t5, r4, i4) {
+        for (const o4 of r4) yield n3("fileAuthorization/grant", { appName: e3.appName, shared: t5, path: o4, context: i4 });
+      }), function(e4, t5, r4) {
+        return u3.apply(this, arguments);
+      });
+      var u3;
+      const c3 = function(r4) {
+        let n4 = arguments.length > 1 && void 0 !== arguments[1] ? arguments[1] : {};
+        return t4([], s(function* () {
+          var t5, i4, s2, u4;
+          if (n4.multiple || (null === (t5 = n4.expandFiles) || void 0 === t5 ? void 0 : t5.length) || (null === (i4 = n4.selectablePatterns) || void 0 === i4 ? void 0 : i4.length) || n4.sidebarGroup && (1 !== n4.sidebarGroup.length || "myFiles" !== n4.sidebarGroup[0])) throw new Error("Extension authorization picker currently supports single selection in myFiles only");
+          const c4 = yield o3(r4, r4), p4 = yield e3.pickFile(l(l(l({}, n4), r4 ? { directory: true, disabledPaths: null !== (s2 = n4.disabledPaths) && void 0 !== s2 ? s2 : c4.disabledPaths } : {}), {}, { title: `${null !== (u4 = n4.title) && void 0 !== u4 ? u4 : "选择并授权"} — ${e3.appName}` }));
+          if (!p4.length) throw new Error("cancel");
+          return yield a3(r4, p4, c4), p4;
+        }));
+      }, p3 = (r4, n4) => t4(false, s(function* () {
+        const t5 = yield o3(r4);
+        if (!e3.confirm(`允许应用 ${e3.appName} 访问${r4 ? "共享文件夹（读写）" : "文件或文件夹"}？
+${n4}`)) throw new Error("cancel");
+        return yield a3(r4, [n4], t5), true;
+      }));
+      return { pickUserFile: (e4) => c3(false, e4), pickSharedFile: (e4) => c3(true, e4), authorizeUserFile: (e4) => p3(false, e4), authorizeSharedFile: (e4) => p3(true, e4) };
+    })({ appName: null == e2 ? void 0 : e2.appName, request: (e3, r3) => t3.request(e3, r3, { timeoutMs: 3e4 }), pickFile: (e3) => t3.request("pickFile", e3, { timeoutMs: null }), confirm: (e3) => window.confirm(e3) }), u2 = { bus: { $on(e3, r3) {
+      var n3;
+      const o3 = null !== (n3 = i2.get(e3)) && void 0 !== n3 ? n3 : /* @__PURE__ */ new Set(), s2 = 0 === o3.size;
+      o3.add(r3), i2.set(e3, o3), s2 && t3.request("subscribe", { event: e3 });
+    }, $off(e3, r3) {
+      const n3 = i2.get(e3);
+      n3 && (n3.delete(r3), 0 === n3.size && (i2.delete(e3), t3.request("unsubscribe", { event: e3 })));
     }, $once(e3, t4) {
       const r3 = function() {
-        n2.bus.$off(e3, r3), t4(...arguments);
+        u2.bus.$off(e3, r3), t4(...arguments);
       };
-      n2.bus.$on(e3, r3);
+      u2.bus.$on(e3, r3);
     }, $emit() {
-      Te("bus.$emit");
-    } }, genReqId: () => _e(), query: (t4, r3) => e2.request("query", { params: t4, config: r3 }), createObservableQuery: (o2 = s(function* () {
-      return Te("createObservableQuery");
+      vt("bus.$emit");
+    } }, genReqId: () => ct(), query: (e3, r3) => t3.request("query", { params: e3, config: r3 }, { timeoutMs: 0 === (null == r3 ? void 0 : r3.timeout) || -1 === (null == r3 ? void 0 : r3.timeout) ? null : "number" == typeof (null == r3 ? void 0 : r3.timeout) ? r3.timeout : 5e3 }), createObservableQuery: (p2 = s(function* (e3, t4) {
+      return r2.query(e3, t4);
+    }), function(e3, t4) {
+      return p2.apply(this, arguments);
+    }), openApp: function() {
+      for (var e3 = arguments.length, t4 = new Array(e3), r3 = 0; r3 < e3; r3++) t4[r3] = arguments[r3];
+      return n2("openApp", t4);
+    }, openAppSetting: function() {
+      for (var e3 = arguments.length, t4 = new Array(e3), r3 = 0; r3 < e3; r3++) t4[r3] = arguments[r3];
+      return n2("openAppSetting", t4);
+    }, openCustomApp: function() {
+      for (var e3 = arguments.length, t4 = new Array(e3), r3 = 0; r3 < e3; r3++) t4[r3] = arguments[r3];
+      return n2("openCustomApp", t4);
+    }, setTitle: () => vt("setTitle"), pickFile: (e3) => t3.request("pickFile", e3, { timeoutMs: null }), pickUserFile: a2.pickUserFile, pickSharedFile: a2.pickSharedFile, showFileDetails: (e3, t4) => n2("showFileDetails", { paths: e3, options: t4 }), authorizeUserFile: a2.authorizeUserFile, authorizeSharedFile: a2.authorizeSharedFile, close: (c2 = s(function* () {
+      r2.close(), t3.destroy();
     }), function() {
-      return o2.apply(this, arguments);
-    }), openApp: () => Te("openApp"), openAppSetting: () => Te("openAppSetting"), openCustomApp: () => Te("openCustomApp"), setTitle: () => Te("setTitle"), pickFile: (t4) => e2.request("pickFile", t4, { timeoutMs: null }), pickUserFile: () => Te("pickUserFile"), pickSharedFile: () => Te("pickSharedFile"), showFileDetails: (e3, t4) => Te("showFileDetails"), authorizeUserFile: (e3) => Te("authorizeUserFile"), authorizeSharedFile: (e3) => Te("authorizeSharedFile"), close: (i2 = s(function* () {
-      e2.destroy();
-    }), function() {
-      return i2.apply(this, arguments);
-    }), refreshToken: () => e2.request("refreshToken", {}), setExitPageTips: () => Te("setExitPageTips"), openFileManagerApp: () => Te("openFileManagerApp"), openFileManager: () => Te("openFileManager"), openFile: () => Te("openFile"), getPlatformConfig: () => Promise.resolve(r2), getHostSnapshot: () => e2.request("getHostSnapshot", {}) };
-    var i2, o2, l2;
-    return { methods: n2, config: (l2 = r2, { appName: "extension-host", os: { version: l2.systemVersion, theme: l2.theme, language: l2.language, format: { date: { date: l2.format.date, time: l2.format.time } } } }) };
-  }), We.apply(this, arguments);
+      return c2.apply(this, arguments);
+    }), refreshToken: () => t3.request("refreshToken", {}), setExitPageTips: () => vt("setExitPageTips"), openFileManagerApp: (e3) => n2("openFileManagerApp", { path: e3 }), openFileManager: (e3) => n2("openFileManager", { path: e3 }), openFile: (e3) => n2("openFile", { path: e3 }), getPlatformConfig: () => Promise.resolve(o2), getHostSnapshot: () => t3.request("getHostSnapshot", {}) };
+    var c2, p2, d2;
+    return { methods: u2, config: (d2 = o2, { appName: "extension-host", os: { version: d2.systemVersion, theme: d2.theme, language: d2.language, format: { date: { date: d2.format.date, time: d2.format.time } } } }) };
+  }), bt.apply(this, arguments);
 }
-var Ce = null;
-function qe() {
-  return (qe = s(function* (e2) {
-    const t3 = Fe({ callTimeouts: { getSessionCredentials: 5e3 }, debug: null == e2 ? void 0 : e2.debug, timeout: 1500 });
+var gt = /* @__PURE__ */ new Map();
+function wt() {
+  return "undefined" != typeof window && window.parent !== window;
+}
+function At() {
+  return (At = s(function* (e2) {
+    const t3 = _e({ callTimeouts: { getSessionCredentials: 5e3 }, debug: null == e2 ? void 0 : e2.debug, timeout: 1500 });
     try {
       const e3 = yield t3.promise;
       return e3;
@@ -2124,48 +2577,60 @@ function qe() {
     }
   })).apply(this, arguments);
 }
-var xe = (e2) => Ce || (Ce = s(function* () {
-  if ("undefined" != typeof window && window.parent !== window) {
-    const t3 = yield (function(e3) {
-      return qe.apply(this, arguments);
-    })(e2);
-    if (t3) return t3;
+var St = (e2) => {
+  var t3;
+  const r2 = null !== (t3 = null == e2 ? void 0 : e2.appName) && void 0 !== t3 ? t3 : "", n2 = gt.get(r2);
+  if (n2) return n2;
+  const i2 = s(function* () {
+    if (wt()) {
+      const t4 = yield (function(e3) {
+        return At.apply(this, arguments);
+      })(e2);
+      if (t4) return t4;
+    }
+    return (yield (function(e3) {
+      return mt.apply(this, arguments);
+    })(e2)) ? (function(e3) {
+      return bt.apply(this, arguments);
+    })(e2) : wt() ? _e({ callTimeouts: { getSessionCredentials: 5e3 }, debug: null == e2 ? void 0 : e2.debug, timeout: 1500 }).promise : null;
+  })();
+  return gt.set(r2, i2), i2.then((e3) => {
+    e3 || gt.delete(r2);
+  }, () => {
+    gt.delete(r2);
+  }), i2;
+};
+var Ot = { pickFile: "pick-file", pickUserFile: "pick-user-file", pickSharedFile: "pick-shared-file", authorizeUserFile: "authorize-user-file", authorizeSharedFile: "authorize-shared-file" };
+var Et = class {
+  getRuntime() {
+    var e2;
+    return null !== (e2 = this.runtime) && void 0 !== e2 ? e2 : this.runtime = (function(e3) {
+      return { ready: e3.ready, web: (t3) => s(function* () {
+        return yield e3.ready(), t3(e3.webMethods());
+      })(), invoke: (t3) => s(function* () {
+        return yield e3.ready(), "web" === e3.mode() ? t3.web(e3.webMethods()) : t3.mobile();
+      })() };
+    })({ ready: () => this.initPromise, mode: () => this.isWeb ? "web" : "mobile", webMethods: () => this.getWebMethods(), assertMobileApi: (e3, t3) => this.assertMobileAppApi(e3, t3) });
   }
-  return (yield (function(e3) {
-    return Ne.apply(this, arguments);
-  })(e2)) ? (function() {
-    return We.apply(this, arguments);
-  })() : Fe({ callTimeouts: { getSessionCredentials: 5e3 }, debug: null == e2 ? void 0 : e2.debug }).promise;
-})());
-var Ie = { pickFile: "pick-file", pickUserFile: "pick-user-file", pickSharedFile: "pick-shared-file", authorizeUserFile: "authorize-user-file", authorizeSharedFile: "authorize-shared-file" };
-var Ue = class {
   constructor() {
-    r(this, "options", void 0), r(this, "flutterInAppWebView", null), r(this, "osConnector", null), r(this, "initPromise", void 0), r(this, "appApiVersion", void 0), r(this, "isWeb", true), r(this, "isStandaloneWeb", false);
+    r(this, "options", void 0), r(this, "flutterInAppWebView", null), r(this, "osConnector", null), r(this, "initPromise", void 0), r(this, "reconnectPromise", void 0), r(this, "appApiVersion", void 0), r(this, "runtime", void 0), r(this, "isWeb", true), r(this, "isStandaloneWeb", false);
     let e2 = arguments.length > 0 && void 0 !== arguments[0] ? arguments[0] : {};
     this.options = e2, e2.debug && (n.setDebug(true), n.log("Trim App initialized with debug mode")), n.log("Options:", e2), this.initPromise = this.init();
   }
   init() {
     var e2 = this;
     return s(function* () {
-      return n.log("Starting initialization..."), new Promise((t3) => {
-        if (i()) e2.isWeb = false, n.log("Initializing mobile platform..."), new Promise((e3) => {
+      if (n.log("Starting initialization..."), i()) {
+        e2.isWeb = false;
+        const t3 = yield new Promise((e3) => {
           var t4;
           (c ? window.flutter_inappwebview : u || (null === (t4 = window.flutter_inappwebview) || void 0 === t4 ? void 0 : t4._platformReady)) ? (n.log("flutter_inappwebview is ready"), e3(window.flutter_inappwebview)) : window.addEventListener("flutterInAppWebViewPlatformReady", () => {
             n.log("flutter_inappwebview is ready"), e3(window.flutter_inappwebview);
           });
-        }).then((r2 = s(function* (r3) {
-          yield e2.initMobileAppApi(r3), n.log("Mobile platform initialized"), t3();
-        }), function(e3) {
-          return r2.apply(this, arguments);
-        }));
-        else {
-          if (e2.isWeb = true, e2.isStandaloneWeb = "undefined" != typeof window && window.parent === window, e2.isStandaloneWeb) return n.log("Standalone web platform detected; host bridge initialization skipped"), void t3();
-          n.log("Initializing web platform..."), xe().then((r3) => {
-            e2.osConnector = r3, n.log("Web platform initialized"), t3();
-          });
-        }
-        var r2;
-      });
+        });
+        return yield e2.initMobileAppApi(t3), void n.log("Mobile platform initialized");
+      }
+      e2.isWeb = true, e2.osConnector = yield St(e2.options), e2.isStandaloneWeb = null === e2.osConnector, n.log(e2.isStandaloneWeb ? "Standalone web platform initialized" : "Web host initialized");
     })();
   }
   getWebMethods() {
@@ -2199,9 +2664,9 @@ var Ue = class {
   isAtLeastVersion(e2, t3) {
     if (!e2) return false;
     const r2 = this.parseVersion(e2), n2 = this.parseVersion(t3), i2 = Math.max(r2.length, n2.length);
-    for (let l2 = 0; l2 < i2; l2 += 1) {
+    for (let a2 = 0; a2 < i2; a2 += 1) {
       var o2, s2;
-      const e3 = null !== (o2 = r2[l2]) && void 0 !== o2 ? o2 : 0, t4 = null !== (s2 = n2[l2]) && void 0 !== s2 ? s2 : 0;
+      const e3 = null !== (o2 = r2[a2]) && void 0 !== o2 ? o2 : 0, t4 = null !== (s2 = n2[a2]) && void 0 !== s2 ? s2 : 0;
       if (e3 > t4) return true;
       if (e3 < t4) return false;
     }
@@ -2221,8 +2686,21 @@ var Ue = class {
   ready() {
     var e2 = this;
     return s(function* () {
-      return e2.initPromise;
+      return e2.getRuntime().ready();
     })();
+  }
+  reconnectHost() {
+    var e2 = this;
+    if (this.reconnectPromise) return this.reconnectPromise;
+    const t3 = this.initPromise.catch(() => {
+    }).then(s(function* () {
+      e2.isWeb && !e2.osConnector && (e2.initPromise = e2.init(), yield e2.initPromise);
+    }));
+    this.reconnectPromise = t3;
+    const r2 = () => {
+      this.reconnectPromise = void 0;
+    };
+    return t3.then(r2, r2), t3;
   }
   getHostCapabilities() {
     var e2 = this;
@@ -2238,7 +2716,7 @@ var Ue = class {
       }
       if (!e2.isWeb) return { runtime: "mobile" };
       const n2 = null === (t3 = e2.osConnector) || void 0 === t3 || null === (t3 = t3.config) || void 0 === t3 ? void 0 : t3.host;
-      return "desktop" === (null == n2 ? void 0 : n2.runtime) ? a({ runtime: "desktop" }, 1 === n2.sessionCredentials ? { sessionCredentials: 1 } : {}) : { runtime: "web" === (null == n2 ? void 0 : n2.runtime) ? "web" : "unknown" };
+      return "desktop" === (null == n2 ? void 0 : n2.runtime) ? l({ runtime: "desktop" }, 1 === n2.sessionCredentials ? { sessionCredentials: 1 } : {}) : { runtime: "web" === (null == n2 ? void 0 : n2.runtime) ? "web" : "unknown" };
     })();
   }
   getSessionCredentials() {
@@ -2250,7 +2728,7 @@ var Ue = class {
         const i2 = yield e2.getHostCapabilities(), o2 = null === (r2 = e2.osConnector) || void 0 === r2 ? void 0 : r2.methods.getSessionCredentials;
         if ("desktop" !== i2.runtime || 1 !== i2.sessionCredentials || !o2) return t3("NOT_SUPPORTED");
         const s2 = yield o2();
-        return 0 === (null == s2 ? void 0 : s2.code) && "string" == typeof (null === (n2 = s2.data) || void 0 === n2 ? void 0 : n2.secret) && s2.data.secret ? { code: 0, msg: "", data: a({ secret: s2.data.secret }, "string" == typeof s2.data.token && s2.data.token ? { token: s2.data.token } : {}) } : 1 === (null == s2 ? void 0 : s2.code) && ["NOT_SUPPORTED", "FORBIDDEN", "SESSION_UNAVAILABLE", "CONNECTION_CLOSED"].includes(s2.error) ? t3(s2.error) : t3("SESSION_UNAVAILABLE");
+        return 0 === (null == s2 ? void 0 : s2.code) && "string" == typeof (null === (n2 = s2.data) || void 0 === n2 ? void 0 : n2.secret) && s2.data.secret ? { code: 0, msg: "", data: l({ secret: s2.data.secret }, "string" == typeof s2.data.token && s2.data.token ? { token: s2.data.token } : {}) } : 1 === (null == s2 ? void 0 : s2.code) && ["NOT_SUPPORTED", "FORBIDDEN", "SESSION_UNAVAILABLE", "CONNECTION_CLOSED"].includes(s2.error) ? t3(s2.error) : t3("SESSION_UNAVAILABLE");
       } catch (i2) {
         return t3("CONNECTION_CLOSED");
       }
@@ -2260,7 +2738,7 @@ var Ue = class {
     return this.options;
   }
   setOptions(e2) {
-    this.options = a(a({}, this.options), e2), void 0 !== e2.debug && n.setDebug(e2.debug), n.log("Options updated:", this.options);
+    this.options = l(l({}, this.options), e2), void 0 !== e2.debug && n.setDebug(e2.debug), n.log("Options updated:", this.options);
   }
   getPlatformConfig() {
     var e2 = this;
@@ -2283,10 +2761,14 @@ var Ue = class {
   getHostSnapshot() {
     var e2 = this;
     return s(function* () {
-      if (yield e2.initPromise, !e2.isWeb) throw new Error("getHostSnapshot is not supported on mobile platform");
-      const t3 = yield e2.getWebMethods().getHostSnapshot();
-      if (!t3) throw new Error("Failed to get host snapshot");
-      return t3;
+      return e2.getRuntime().web((t3 = s(function* (e3) {
+        const t4 = yield e3.getHostSnapshot();
+        if (!t4) throw new Error("Failed to get host snapshot");
+        return t4;
+      }), function(e3) {
+        return t3.apply(this, arguments);
+      }));
+      var t3;
     })();
   }
   getAppAuthBaseUrl() {
@@ -2315,15 +2797,15 @@ var Ue = class {
     return s(function* () {
       return (function(e3, t4, r3, n2) {
         var i2, o2;
-        const s2 = new URL(e3, null !== (i2 = null != n2 ? n2 : null === (o2 = globalThis.location) || void 0 === o2 ? void 0 : o2.origin) && void 0 !== i2 ? i2 : "http://localhost"), l2 = Ie[t4];
+        const s2 = new URL(e3, null !== (i2 = null != n2 ? n2 : null === (o2 = globalThis.location) || void 0 === o2 ? void 0 : o2.origin) && void 0 !== i2 ? i2 : "http://localhost"), a2 = Ot[t4];
         if (s2.pathname = (function(e4) {
           return `/app-auth/${e4}`;
-        })(l2), s2.searchParams.set("appName", r3.appName), r3.redirectUri && s2.searchParams.set("redirectUri", r3.redirectUri), r3.state && s2.searchParams.set("state", r3.state), "pickFile" === t4 || "pickUserFile" === t4 || "pickSharedFile" === t4) {
-          var a2;
+        })(a2), s2.searchParams.set("appName", r3.appName), r3.redirectUri && s2.searchParams.set("redirectUri", r3.redirectUri), r3.state && s2.searchParams.set("state", r3.state), "pickFile" === t4 || "pickUserFile" === t4 || "pickSharedFile" === t4) {
+          var l2;
           const e4 = r3;
           "pickSharedFile" !== t4 && e4.directory && s2.searchParams.set("directory", "true");
           const n3 = "pickSharedFile" !== t4 ? e4.accept : void 0;
-          (null == n3 ? void 0 : n3.length) && s2.searchParams.set("accept", n3.join(",")), (null === (a2 = e4.sidebarGroup) || void 0 === a2 ? void 0 : a2.length) && s2.searchParams.set("sidebarGroup", e4.sidebarGroup.join(","));
+          (null == n3 ? void 0 : n3.length) && s2.searchParams.set("accept", n3.join(",")), (null === (l2 = e4.sidebarGroup) || void 0 === l2 ? void 0 : l2.length) && s2.searchParams.set("sidebarGroup", e4.sidebarGroup.join(","));
         } else s2.searchParams.set("path", r3.path);
         return s2.toString();
       })(yield r2.getAppAuthBaseUrl(), e2, t3, window.location.origin);
@@ -2340,82 +2822,88 @@ var Ue = class {
   parseAppAuthCallback(e2) {
     return (function(e3) {
       var t3, r2, n2, i2;
-      const o2 = e3 instanceof URLSearchParams ? e3 : e3 instanceof URL ? e3.searchParams : "string" == typeof e3 ? new URL(e3, null !== (t3 = null === (r2 = globalThis.location) || void 0 === r2 ? void 0 : r2.origin) && void 0 !== t3 ? t3 : "http://localhost").searchParams : new URLSearchParams(null !== (n2 = null === (i2 = globalThis.location) || void 0 === i2 ? void 0 : i2.search) && void 0 !== n2 ? n2 : ""), s2 = o2.get("method"), l2 = s2 && Object.prototype.hasOwnProperty.call(Ie, s2) ? s2 : void 0, a2 = o2.get("path");
+      const o2 = e3 instanceof URLSearchParams ? e3 : e3 instanceof URL ? e3.searchParams : "string" == typeof e3 ? new URL(e3, null !== (t3 = null === (r2 = globalThis.location) || void 0 === r2 ? void 0 : r2.origin) && void 0 !== t3 ? t3 : "http://localhost").searchParams : new URLSearchParams(null !== (n2 = null === (i2 = globalThis.location) || void 0 === i2 ? void 0 : i2.search) && void 0 !== n2 ? n2 : ""), s2 = o2.get("method"), a2 = s2 && Object.prototype.hasOwnProperty.call(Ot, s2) ? s2 : void 0, l2 = o2.get("path");
       let u2;
-      if (a2) try {
-        const e4 = JSON.parse(a2);
+      if (l2) try {
+        const e4 = JSON.parse(l2);
         Array.isArray(e4) && e4.every((e5) => "string" == typeof e5) && (u2 = e4);
       } catch (c2) {
         u2 = void 0;
       }
-      return { status: o2.get("status") || void 0, error: o2.get("error") || void 0, method: l2, appName: o2.get("appName") || void 0, state: o2.get("state") || void 0, path: u2 };
+      return { status: o2.get("status") || void 0, error: o2.get("error") || void 0, method: a2, appName: o2.get("appName") || void 0, state: o2.get("state") || void 0, path: u2 };
     })(e2);
+  }
+  openApp(e2) {
+    var t3 = this;
+    return s(function* () {
+      return n.log("Opening app:", e2), t3.getRuntime().invoke({ web: (t4) => t4.openApp(e2), mobile: () => !!i() && t3.callAppMethod("openAppPage", e2) });
+    })();
   }
   setTitle(e2) {
     var t3 = this;
     return s(function* () {
-      if (yield t3.initPromise, n.log("Setting title:", e2), document.title = e2, t3.isWeb) return t3.getWebMethods().setTitle(e2);
+      return n.log("Setting title:", e2), document.title = e2, t3.getRuntime().invoke({ web: (t4) => t4.setTitle(e2), mobile: () => {
+      } });
     })();
   }
   setExitPageTips(e2) {
     var t3 = this;
     return s(function* () {
-      return yield t3.initPromise, t3.isWeb ? t3.getWebMethods().setExitPageTips(e2) : t3.callAppMethod("setExitPageTips", e2 ? JSON.stringify(e2) : "");
+      return t3.getRuntime().invoke({ web: (t4) => t4.setExitPageTips(e2), mobile: () => t3.callAppMethod("setExitPageTips", e2 ? JSON.stringify(e2) : "") });
     })();
   }
   openFile(e2) {
     var t3 = this;
     return s(function* () {
-      return yield t3.initPromise, n.log("Opening file:", e2), t3.isWeb ? t3.getWebMethods().openFile(e2) : t3.callAppMethod("openFile", e2);
+      return n.log("Opening file:", e2), t3.getRuntime().invoke({ web: (t4) => t4.openFile(e2), mobile: () => t3.callAppMethod("openFile", e2) });
     })();
   }
   openFileManager(e2) {
     var t3 = this;
     return s(function* () {
-      if (yield t3.initPromise, n.log("Opening file manager:", e2), t3.isWeb) {
-        const r2 = t3.getWebMethods();
-        return (r2.openFileManager || r2.openFileManagerApp)(e2);
-      }
-      return t3.assertMobileAppApi("openFileManager"), t3.callAppMethod("openFileManager", e2);
+      return n.log("Opening file manager:", e2), t3.getRuntime().invoke({ web: (t4) => (t4.openFileManager || t4.openFileManagerApp)(e2), mobile: () => (t3.assertMobileAppApi("openFileManager"), t3.callAppMethod("openFileManager", e2)) });
     })();
   }
   showFileDetails(e2, t3) {
     var r2 = this;
     return s(function* () {
-      return yield r2.initPromise, r2.isWeb ? r2.getWebMethods().showFileDetails(e2, t3) : (r2.assertMobileAppApi("showFileDetails"), r2.callAppMethod("showFileDetails", JSON.stringify({ paths: e2, options: t3 })));
+      return r2.getRuntime().invoke({ web: (r3) => r3.showFileDetails(e2, t3), mobile: () => (r2.assertMobileAppApi("showFileDetails"), r2.callAppMethod("showFileDetails", JSON.stringify({ paths: e2, options: t3 }))) });
     })();
   }
   authorizeUserFile(e2) {
     var t3 = this;
     return s(function* () {
+      return t3.getRuntime().invoke({ web: (t4) => t4.authorizeUserFile(e2), mobile: (r2 = s(function* () {
+        var r3;
+        return null !== (r3 = yield t3.callAppMethod("authorizeUserFile", JSON.stringify({ path: e2 }))) && void 0 !== r3 ? r3 : void 0;
+      }), function() {
+        return r2.apply(this, arguments);
+      }) });
       var r2;
-      return yield t3.initPromise, t3.isWeb ? t3.getWebMethods().authorizeUserFile(e2) : (t3.assertMobileAppApi("authorizeUserFile"), null !== (r2 = yield t3.callAppMethod("authorizeUserFile", JSON.stringify({ path: e2 }))) && void 0 !== r2 ? r2 : void 0);
     })();
   }
   authorizeSharedFile(e2) {
     var t3 = this;
     return s(function* () {
+      return t3.getRuntime().invoke({ web: (t4) => t4.authorizeSharedFile(e2), mobile: (r2 = s(function* () {
+        var r3;
+        return null !== (r3 = yield t3.callAppMethod("authorizeSharedFile", JSON.stringify({ path: e2 }))) && void 0 !== r3 ? r3 : void 0;
+      }), function() {
+        return r2.apply(this, arguments);
+      }) });
       var r2;
-      return yield t3.initPromise, t3.isWeb ? t3.getWebMethods().authorizeSharedFile(e2) : (t3.assertMobileAppApi("authorizeSharedFile"), null !== (r2 = yield t3.callAppMethod("authorizeSharedFile", JSON.stringify({ path: e2 }))) && void 0 !== r2 ? r2 : void 0);
     })();
   }
   openAppSetting() {
     var e2 = this;
     return s(function* () {
-      return yield e2.initPromise, n.log("Opening app setting"), e2.isWeb ? e2.getWebMethods().openAppSetting() : (e2.assertMobileAppApi("openAppSetting"), e2.callAppMethod("openAppSetting"));
-    })();
-  }
-  openApp(e2) {
-    var t3 = this;
-    return s(function* () {
-      return yield t3.initPromise, n.log("Opening app:", e2), t3.isWeb ? t3.getWebMethods().openApp(e2) : !!i() && t3.callAppMethod("openAppPage", e2);
+      return e2.getRuntime().invoke({ web: (e3) => e3.openAppSetting(), mobile: () => (e2.assertMobileAppApi("openAppSetting"), e2.callAppMethod("openAppSetting")) });
     })();
   }
   openCustomApp(e2, t3) {
     var r2 = this;
     return s(function* () {
-      if (yield r2.initPromise, n.log("Opening custom app:", e2, t3), r2.isWeb) return r2.getWebMethods().openCustomApp(e2, t3);
-      throw new Error("openCustomApp is not supported on mobile platform");
+      return n.log("Opening custom app:", e2, t3), r2.getRuntime().web((r3) => r3.openCustomApp(e2, t3));
     })();
   }
   openURL(e2, t3, r2) {
@@ -2431,44 +2919,49 @@ var Ue = class {
   close() {
     var e2 = this;
     return s(function* () {
-      return yield e2.initPromise, e2.isWeb ? e2.getWebMethods().close() : e2.callAppMethod("exitPage");
+      return e2.getRuntime().invoke({ web: (e3) => e3.close(), mobile: () => e2.callAppMethod("exitPage") });
     })();
   }
   query(e2, t3) {
     var r2 = this;
     return s(function* () {
-      if (yield r2.initPromise, r2.isWeb) {
-        if (null == t3 ? void 0 : t3.observable) return r2.getWebMethods().createObservableQuery(e2, t3);
-        const n3 = yield r2.getWebMethods().query(e2, t3);
+      return r2.getRuntime().invoke({ web: (i2 = s(function* (r3) {
+        if (null == t3 ? void 0 : t3.observable) return r3.createObservableQuery(e2, t3);
+        const n3 = yield r3.query(e2, t3);
         if (!n3) throw new Error("Failed to query");
         return n3;
-      }
-      if (r2.assertMobileAppApi("query"), null == t3 ? void 0 : t3.observable) {
-        if (!r2.flutterInAppWebView) throw new Error("Failed to start observable query");
-        return (function(e3, t4, r3) {
-          return v(), new f((n3) => {
-            let i2, o2 = false;
-            return p(e3, "wsQuery", null == t4 ? void 0 : t4.req, JSON.stringify(t4), void 0 === r3 ? void 0 : JSON.stringify(r3)).then((e4) => {
-              (null == e4 ? void 0 : e4.reqId) ? (i2 = e4.reqId, o2 || h.set(i2, n3)) : n3.error(/* @__PURE__ */ new Error("Failed to start observable query"));
-            }, (e4) => {
-              n3.error(e4);
-            }), () => {
-              o2 = true, i2 && h.delete(i2);
-            };
-          });
-        })(r2.flutterInAppWebView, e2, t3);
-      }
-      const n2 = yield r2.callAppMethod("wsQuery", null == e2 ? void 0 : e2.req, JSON.stringify(e2), void 0 === t3 ? void 0 : JSON.stringify(t3));
-      if (!n2) throw new Error("Failed to query");
-      if ("succ" !== n2.result) throw n2;
-      return n2;
+      }), function(e3) {
+        return i2.apply(this, arguments);
+      }), mobile: (n2 = s(function* () {
+        if (r2.assertMobileAppApi("query"), null == t3 ? void 0 : t3.observable) {
+          if (!r2.flutterInAppWebView) throw new Error("Failed to start observable query");
+          return (function(e3, t4, r3) {
+            return v(), new f((n4) => {
+              let i3, o2 = false;
+              return p(e3, "wsQuery", null == t4 ? void 0 : t4.req, JSON.stringify(t4), void 0 === r3 ? void 0 : JSON.stringify(r3)).then((e4) => {
+                (null == e4 ? void 0 : e4.reqId) ? (i3 = e4.reqId, o2 || h.set(i3, n4)) : n4.error(/* @__PURE__ */ new Error("Failed to start observable query"));
+              }, (e4) => {
+                n4.error(e4);
+              }), () => {
+                o2 = true, i3 && h.delete(i3);
+              };
+            });
+          })(r2.flutterInAppWebView, e2, t3);
+        }
+        const n3 = yield r2.callAppMethod("wsQuery", null == e2 ? void 0 : e2.req, JSON.stringify(e2), void 0 === t3 ? void 0 : JSON.stringify(t3));
+        if (!n3) throw new Error("Failed to query");
+        if ("succ" !== n3.result) throw n3;
+        return n3;
+      }), function() {
+        return n2.apply(this, arguments);
+      }) });
+      var n2, i2;
     })();
   }
   refreshToken() {
     var e2 = this;
     return s(function* () {
-      if (yield e2.initPromise, !e2.isWeb) throw new Error("refreshToken is not supported on mobile platform");
-      return e2.getWebMethods().refreshToken();
+      return e2.getRuntime().web((e3) => e3.refreshToken());
     })();
   }
   $on(e2, t3) {
@@ -2564,7 +3057,7 @@ function isFnosAppEmbedded() {
 // src/client/sdk.ts
 var sdkInstance = null;
 function getSdk() {
-  if (!sdkInstance) sdkInstance = new Ue();
+  if (!sdkInstance) sdkInstance = new Et();
   return sdkInstance;
 }
 function isFnosHost() {
@@ -3641,7 +4134,7 @@ function injectPickItem(template) {
 var React = __toESM(require("react"), 1);
 
 // src/version.ts
-var VERSION = "0.7.4";
+var VERSION = "0.8.0";
 
 // src/client/native-menu-contract.ts
 var REVEAL_ICON = "dsw-icon-folder-open-outline-regular";
@@ -4425,7 +4918,7 @@ function DiagnosticsSection({ settings, hostVersion, hostState: hostState2, embe
   };
   const composerAnchor = anchorObservation("composer");
   const fileTreeAnchor = anchorObservation("fileTree");
-  const anchorClock = (at) => new Date(at).toLocaleTimeString(
+  const anchorClock = (at2) => new Date(at2).toLocaleTimeString(
     currentLanguage() === "en" ? "en-US" : "zh-CN",
     { hour: "2-digit", minute: "2-digit" }
   );

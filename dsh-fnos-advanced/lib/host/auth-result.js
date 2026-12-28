@@ -1,4 +1,4 @@
-import { queryParam, readBody, sameOriginRequest, writeJSON, writeMethodNotAllowed } from "./http.js";
+import { queryParam, readBody, sameOriginRequest, writeJSON, writeMethodNotAllowed } from './http.js';
 export const RESULT_PATH = '/fnos-advanced/auth-result';
 const RESULT_TTL_MS = 5 * 60 * 1000;
 const MAX_RESULTS = 200;

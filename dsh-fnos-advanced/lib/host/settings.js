@@ -7,8 +7,8 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { dshHome } from "./paths.js";
-import { DEFAULT_SETTINGS, isAuthMode, } from "../shared/settings.js";
+import { dshHome } from './paths.js';
+import { DEFAULT_SETTINGS, isAuthMode, } from '../shared/settings.js';
 /** Read one field from an unknown JSON object. */
 function field(input, key) {
     if (typeof input !== 'object' || input === null)

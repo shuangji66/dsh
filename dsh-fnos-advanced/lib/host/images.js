@@ -13,9 +13,9 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, createReadStream, fstatSync, openSync, realpathSync } from 'node:fs';
 import { basename, extname, isAbsolute, normalize } from 'node:path';
-import { httpError, isHttpError, queryParam, readBody, sameOriginRequest, writeJSON, writeMethodNotAllowed, } from "./http.js";
-import { dshHome, errorMessage, hasHiddenSegment, isInsidePath } from "./paths.js";
-import { readSettings } from "./settings.js";
+import { httpError, isHttpError, queryParam, readBody, sameOriginRequest, writeJSON, writeMethodNotAllowed, } from './http.js';
+import { dshHome, errorMessage, hasHiddenSegment, isInsidePath } from './paths.js';
+import { readSettings } from './settings.js';
 /** Image formats dsh accepts as vision attachments. */
 const IMAGE_MIME_BY_EXTENSION = Object.freeze({
     '.png': 'image/png',

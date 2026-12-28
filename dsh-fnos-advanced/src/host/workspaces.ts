@@ -59,14 +59,32 @@ export function setWorkspaceRegistry(registry: WorkspaceRegistryLike | null): vo
   workspaceRegistry = registry;
 }
 
+/** Main directory of a registry entry's default environment, or `null`. */
+function registryPath(environmentId: unknown, registry: WorkspaceRegistryLike | null): string | null {
+  if (typeof environmentId !== 'string' || !environmentId) return null;
+  const environments = registry?.environments;
+  if (!environments || typeof environments.mainDirectory !== 'function') return null;
+  try {
+    const path = environments.mainDirectory(environmentId);
+    return typeof path === 'string' && path ? path : null;
+  } catch {
+    return null; // unknown environment: skip the entry instead of throwing
+  }
+}
+
 /** Turn one registry entry into a workspace record, or `null`. */
-function toRecord(value: unknown): WorkspaceRecord | null {
+function toRecord(value: unknown, registry: WorkspaceRegistryLike | null): WorkspaceRecord | null {
   if (typeof value !== 'object' || value === null) return null;
-  const entry = value as { id?: unknown; path?: unknown; title?: unknown };
+  const entry = value as { id?: unknown; path?: unknown; title?: unknown; defaultEnvironmentId?: unknown };
   if (entry.id === null || entry.id === undefined) return null;
   const id = String(entry.id);
-  if (!id || typeof entry.path !== 'string' || !entry.path) return null;
-  return { id, path: entry.path, title: typeof entry.title === 'string' ? entry.title : '' };
+  if (!id) return null;
+  // v2 entries carry `path`; v3 entries name their default environment instead.
+  const path = typeof entry.path === 'string' && entry.path
+    ? entry.path
+    : registryPath(entry.defaultEnvironmentId, registry);
+  if (!path) return null;
+  return { id, path, title: typeof entry.title === 'string' ? entry.title : '' };
 }
 
 function registryRecords(): WorkspaceRecord[] {
@@ -74,7 +92,8 @@ function registryRecords(): WorkspaceRecord[] {
     if (!workspaceRegistry || typeof workspaceRegistry.list !== 'function') return [];
     const list = workspaceRegistry.list();
     if (!Array.isArray(list)) return [];
-    return list.map(toRecord).filter((record): record is WorkspaceRecord => record !== null);
+    return list.map((value) => toRecord(value, workspaceRegistry))
+      .filter((record): record is WorkspaceRecord => record !== null);
   } catch {
     return [];
   }

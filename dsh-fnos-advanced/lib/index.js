@@ -10,8 +10,8 @@
  * contracts are `ctx.inject(...)`, `ctx.effect(...)` and
  * `webServer.register({ kind, path, handler })`.
  */
-import { ROUTE_PREFIX, handle } from "./host/routes.js";
-import { setWorkspaceRegistry } from "./host/workspaces.js";
+import { ROUTE_PREFIX, handle } from './host/routes.js';
+import { setWorkspaceRegistry } from './host/workspaces.js';
 export const name = 'dsh-fnos-advanced';
 /**
  * Register the host routes once the web server service is available, and keep

@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { chmod, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { apply } from '../src/index.ts';
-import type { HostContext, HostScope } from '../src/host/types.ts';
+import { setWorkspaceRegistry } from '../src/host/workspaces.ts';
+import type { HostContext, HostScope, WorkspaceRegistryLike } from '../src/host/types.ts';
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void | Promise<void>;
 
@@ -22,7 +23,7 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 /** Capture the route registered by the host half. */
-function mountHost(): { route: RegisteredRoute; server: http.Server } {
+function mountHost(registry?: WorkspaceRegistryLike): { route: RegisteredRoute; server: http.Server } {
   const routes: RegisteredRoute[] = [];
 
   const scope: HostScope = {
@@ -32,6 +33,7 @@ function mountHost(): { route: RegisteredRoute; server: http.Server } {
         return () => {};
       },
     },
+    workspaceRegistry: registry,
     effect(register) {
       register();
     },
@@ -50,13 +52,18 @@ function mountHost(): { route: RegisteredRoute; server: http.Server } {
   return { route, server };
 }
 
-async function withServer(fn: (base: string, route: RegisteredRoute) => Promise<void>): Promise<void> {
-  const { route, server } = mountHost();
+async function withServer(
+  fn: (base: string, route: RegisteredRoute) => Promise<void>,
+  registry?: WorkspaceRegistryLike,
+): Promise<void> {
+  const { route, server } = mountHost(registry);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   try {
     await fn(`http://127.0.0.1:${port}`, route);
   } finally {
+    // The registry binding is module state; never leak one test's fake into the next.
+    setWorkspaceRegistry(null);
     await new Promise<void>((resolve) => { server.close(() => resolve()); });
   }
 }
@@ -264,6 +271,104 @@ test('resolves a v3 storage workspace through its default environment', async ()
         [[workspaceId, '/vol1/1000/workspace']],
       );
     });
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('resolves v3 workspaces through the live registry environment store without a storage file', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-registry-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home; // no storages/workspace.json: only the registry can answer
+  const legacyId = 'c1111111-1111-4111-8111-111111111111';
+  const currentId = 'c2222222-2222-4222-8222-222222222222';
+  const brokenId = 'c3333333-3333-4333-8333-333333333333';
+  const environmentId = 'c4444444-4444-4444-8444-444444444444';
+  const registry: WorkspaceRegistryLike = {
+    list: () => [
+      // Older dsh entities still expose `path` directly.
+      { id: legacyId, path: '/vol1/1000/legacy', title: 'Legacy' },
+      // Current entities carry `defaultEnvironmentId` and no `path`.
+      { id: currentId, title: 'Registry', defaultEnvironmentId: environmentId },
+      { id: brokenId, title: 'Broken', defaultEnvironmentId: 'unknown' },
+    ],
+    environments: {
+      mainDirectory: (id) => {
+        if (id === environmentId) return home;
+        throw new Error(`environment '${id}' is unknown`);
+      },
+    },
+  };
+  try {
+    await withServer(async (base) => {
+      const found = await json<WorkspacePathResponse>(
+        await fetch(`${base}/fnos-advanced/workspace-path?id=${currentId}`),
+      );
+      assert.equal(found.ok, true);
+      assert.equal(found.path, home);
+      assert.equal(found.title, 'Registry');
+
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.deepEqual(
+        listed.workspaces.map((workspace) => [workspace.id, workspace.path]),
+        [[legacyId, '/vol1/1000/legacy'], [currentId, home]],
+      );
+
+      const health = await json<WorkspaceHealthResponse>(await fetch(`${base}/fnos-advanced/workspace-health`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [currentId] }),
+      }));
+      assert.equal(health.results[0]?.path, home);
+      assert.equal(health.results[0]?.exists, true);
+      assert.equal(health.results[0]?.directory, true);
+
+      assert.equal((await fetch(`${base}/fnos-advanced/workspace-path?id=${brokenId}`)).status, 404);
+    }, registry);
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previous;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test('prefers the live registry over the storage file and keeps disk-only workspaces', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'dsh-fnos-workspaces-registry-wins-'));
+  const previous = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  const sharedId = 'd1111111-1111-4111-8111-111111111111';
+  const diskOnlyId = 'd2222222-2222-4222-8222-222222222222';
+  const environmentId = 'd3333333-3333-4333-8333-333333333333';
+  const registry: WorkspaceRegistryLike = {
+    list: () => [{ id: sharedId, title: 'Live', defaultEnvironmentId: environmentId }],
+    environments: { mainDirectory: () => '/vol1/1000/live' },
+  };
+  try {
+    await mkdir(path.join(home, 'storages'), { recursive: true });
+    await writeFile(path.join(home, 'storages', 'workspace.json'), JSON.stringify({
+      unit: { name: 'workspace', version: 3 },
+      tables: {
+        workspaces: {
+          [sharedId]: { title: 'Stale', defaultEnvironmentId: 'stale-env' },
+          [diskOnlyId]: { title: 'Disk only', defaultEnvironmentId: 'disk-env' },
+        },
+        environments: {
+          'stale-env': { resources: [{ kind: 'dir', path: '/vol1/1000/stale' }] },
+          'disk-env': { resources: [{ kind: 'dir', path: '/vol1/1000/disk' }] },
+        },
+      },
+    }));
+
+    await withServer(async (base) => {
+      const listed = await json<WorkspaceListResponse>(await fetch(`${base}/fnos-advanced/workspaces`));
+      assert.deepEqual(
+        listed.workspaces.map((workspace) => [workspace.id, workspace.path, workspace.title]),
+        [
+          [sharedId, '/vol1/1000/live', 'Live'],
+          [diskOnlyId, '/vol1/1000/disk', 'Disk only'],
+        ],
+      );
+    }, registry);
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = previous;

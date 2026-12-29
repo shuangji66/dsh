@@ -15,6 +15,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import AccountCard from '@/components/account/AccountCard.vue'
 import VisitorsCard from '@/components/overview/VisitorsCard.vue'
 import { isFnosApp } from '@/utils/fnosApp'
+import { trimAppReady } from '@/utils/trimApp'
 import { icons } from '@/utils/icons'
 
 defineOptions({ name: 'OverviewView' })
@@ -42,6 +43,20 @@ const fnosEntry = computed(() => {
     return ''
   }
 })
+
+// 「标签页进入」只在飞牛 Web 桌面端显示：它跑在飞牛桌面的宿主 iframe 里，有
+// @trimjs/web-app 宿主桥接；飞牛 App（UA 带 FNAppType）与独立 Web（无宿主桥接）
+// 都不显示这个入口。
+const isFnosWebHost = ref(false)
+let entryHostCheckAlive = false
+async function detectFnosWebHost() {
+  if (isFnosApp()) return
+  if (typeof window === 'undefined' || window.parent === window) return
+  const sdk = await trimAppReady()
+  if (!entryHostCheckAlive) return
+  isFnosWebHost.value = !!sdk && sdk.isWeb && !sdk.isStandaloneWeb
+}
+const showDshEntry = computed(() => !!fnosEntry.value && isFnosWebHost.value)
 
 // 「标签页进入」：桌面浏览器新标签页打开；飞牛 App 内用全屏 iframe 承载 dsh。
 //
@@ -346,6 +361,8 @@ onMounted(() => {
   initialLoad()
   visitorStream.start()
   statusStream.start()
+  entryHostCheckAlive = true
+  void detectFnosWebHost()
   // 运行时间的本机秒表（见上面的 uptimeSeconds）：只在页面存活期间走，卸载时清掉
   uptimeTimer = window.setInterval(() => {
     uptimeTick.value = Date.now()
@@ -354,6 +371,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  entryHostCheckAlive = false
   if (uptimeTimer !== null) {
     clearInterval(uptimeTimer)
     uptimeTimer = null
@@ -368,7 +386,7 @@ onBeforeUnmount(() => {
     <PageHeader sticky class="mb-3" :title="t('overview_title')" :icon="icons.overview">
       <!-- 拿不到网关入口（非网关部署）时不显示，避免给出指向站点根的错地址 -->
       <button
-        v-if="fnosEntry"
+        v-if="showDshEntry"
         class="g-btn-secondary h-8 px-3 text-xs"
         @click="openDshEntry"
       >{{ t('dsh_enter') }}</button>

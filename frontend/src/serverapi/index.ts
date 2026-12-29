@@ -325,8 +325,6 @@ export interface SessionInfo {
 
 export interface SettingsPayload {
   config: AppConfig
-  // 后端永不回传明文 password（见 handleGetSettings）；用这个标志判断「已设过密码」。
-  hasPassword?: boolean
   locked: boolean
   runtime: RuntimeInfo
   status: DshStatus
@@ -640,12 +638,12 @@ export interface AccountClientMeta {
 // serverapi/index.ts
 export const api = {
   settings: () => request<SettingsPayload>('/api/settings'),
-  // clearPassword=true 是「显式清除口令」的唯一途径；password 留空按「未修改」处理
-  // （后端 handleSaveSettings 的口径，避免一次无关保存把鉴权抹成空密码）。
-  saveSettings: (config: AppConfig, clearPassword = false) =>
-    request<{ ok: boolean; locked: boolean; config: AppConfig; hasPassword?: boolean }>('/api/settings', {
+  // 空 password 按「未修改」处理（后端 handleSaveSettings 的口径，避免一次无关保存
+  // 把已经设置好的口令抹成空密码）。
+  saveSettings: (config: AppConfig) =>
+    request<{ ok: boolean; locked: boolean; config: AppConfig }>('/api/settings', {
       method: 'POST',
-      body: JSON.stringify({ config, clearPassword })
+      body: JSON.stringify({ config })
     }),
   // 设置页 → 运行环境 → 自定义环境变量：列表（明文，仅管理界面可见）与整表保存
   dshEnv: () => request<DshEnvPayload>('/api/dsh-env'),

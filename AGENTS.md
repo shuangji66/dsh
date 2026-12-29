@@ -158,7 +158,7 @@
 - `server.go` — **dsh 服务的多版本管理**：`${TRIM_PKGVAR}/server/<版本>/` 下的
   `npm install --prefix` 安装产物；镜像源取自设置页选中的 `npmRegistry`（默认阿里云，
   可选腾讯云 / 华为云 / 官方源；取用入口 `selectedNpmMirror()`，**只用所选源、不自动换源**），
-  版本列表按 `dshMinVersion`（**0.2.0-rc.1**）过滤，下载/删除/切换与
+  版本列表按 `dshMinVersion`（**0.3.0-rc.1**）过滤，下载/删除/切换与
   「未安装」状态都在这里。**版本号会变成目录名与 npm 参数**，一律先过
   `validVersionArg`（与市场版本共用；`newestVersion` 取「版本号最高的一版」，见 market.go）。
   **「有更新」的红点只看版本号大小**（列表里最高的一版比选中的高就亮），不区分 `dist-tags`
@@ -171,7 +171,7 @@
   **低于 `dshMinVersion` 的已装旧版**走一条窄路：`filterDshVersions` 照旧把它们滤掉、
   `Install` 照旧拒绝，但 `snapshot()` 会把本地装着的老版本以 `Deprecated` 补到列表**最底部**，
   `Switch` 一律拒绝切过去（含从新版切回，错误码 `err_version_deprecated`），前端在那一行只给
-  「删除」和「切到已安装的最新版」。**别把这条拒绝或那段沉底排序去掉**：控制台不再维护 0.2.0
+  「删除」和「切到已安装的最新版」。**别把这条拒绝或那段沉底排序去掉**：控制台不再维护 0.3.0
   之前的客户端，但也不该让用户面对一个看不见、又删不掉的目录。回归测试见 `server_test.go`
   的 `TestSnapshotPutsDeprecatedInstalledVersionsAtBottom` 与 `TestSwitchRejectsDeprecatedVersion`。
 - `market.go` — **受管插件：插件市场（dshmarket）与增强插件（dsh-fnos-advanced）**：

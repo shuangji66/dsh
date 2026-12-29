@@ -90,7 +90,7 @@ func TestDshVersionAPIsReturn409WhenBusy(t *testing.T) {
 	m, upd, dataDir := newBusyAPIFixture(t)
 	// 切换/删除要用一个「已安装」的版本，否则会先因为「尚未安装」被挡成 400；
 	// 安装则要挑一个还没装的版本（已装的会先被「无需重复下载」挡成 400）。
-	fakeInstalledVersion(t, dataDir, "0.2.0")
+	fakeInstalledVersion(t, dataDir, "0.3.0")
 
 	upd.server.applying.Lock()
 	defer upd.server.applying.Unlock()
@@ -101,9 +101,9 @@ func TestDshVersionAPIsReturn409WhenBusy(t *testing.T) {
 		target  string
 		version string
 	}{
-		{"安装", m.handleDshVersionInstall, "/api/dsh/versions/install", "0.3.0"},
-		{"切换", m.handleDshVersionSwitch, "/api/dsh/versions/switch", "0.2.0"},
-		{"删除", m.handleDshVersionDelete, "/api/dsh/versions/delete", "0.2.0"},
+		{"安装", m.handleDshVersionInstall, "/api/dsh/versions/install", "0.4.0"},
+		{"切换", m.handleDshVersionSwitch, "/api/dsh/versions/switch", "0.3.0"},
+		{"删除", m.handleDshVersionDelete, "/api/dsh/versions/delete", "0.3.0"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

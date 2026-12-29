@@ -34,3 +34,16 @@ export function visibleVersions(
     || !isAlphaVersion(row.version),
   )
 }
+
+/** 版本号是否达到 major.minor（预发布也算：`0.4.0-rc.1` 视为达到 0.4）。
+ *
+ *  只用于「切换确认弹窗的提示要不要出现」这种粗粒度判断 —— 精确的版本比较在后端
+ *  （server.go 的 compareVersion）。
+ */
+export function isVersionAtLeast(version: string, major: number, minor: number): boolean {
+  const m = /^v?(\d+)\.(\d+)/.exec(version.trim())
+  if (!m) return false
+  const maj = Number(m[1])
+  const min = Number(m[2])
+  return maj > major || (maj === major && min >= minor)
+}

@@ -3,7 +3,7 @@ package main
 // server_test.go —— dsh 多版本管理（列表 / 安装 / 取消 / 删除 / 切换）的回归测试。
 //
 // 这里钉住的都是「改一处就会静默出错」的契约：
-//   - 版本列表必须过滤掉 0.2.0-rc.1 之前的版本（新版控制台锚定 0.2.0-rc.1 及更新版本）；
+//   - 版本列表必须过滤掉 0.3.0-rc.1 之前的版本（新版控制台锚定 0.3.0-rc.1 及更新版本）；
 //   - **已装着**的更老版本仍要出现在列表**底部**（标 Deprecated，只给删除 / 切到更新版本），
 //     并且绝不允许切回去（Switch 拒绝）；
 //   - 版本号会变成目录名、也会拼进 npm 参数，必须拒绝路径穿越字符；
@@ -127,39 +127,39 @@ func waitInstallPhase(t *testing.T, srv *ServerManager, want ...string) *DshInst
 func TestFilterDshVersions(t *testing.T) {
 	raw := map[string]json.RawMessage{}
 	for _, v := range []string{
-		"0.1.5-rc.3", "0.1.7-rc.1", "0.2.0-alpha.4", "0.2.0-rc.1",
-		"0.2.0-rc.2", "0.2.1-alpha.1", "garbage!!",
+		"0.1.5-rc.3", "0.1.7-rc.1", "0.2.0-rc.1", "0.2.9", "0.3.0-alpha.4",
+		"0.3.0-rc.1", "0.3.0-rc.2", "0.3.1-alpha.1", "garbage!!",
 	} {
 		raw[v] = json.RawMessage(`{}`)
 	}
-	tags := map[string]string{"latest": "0.2.0-rc.2", "alpha": "0.2.1-alpha.1"}
+	tags := map[string]string{"latest": "0.3.0-rc.2", "alpha": "0.3.1-alpha.1"}
 
 	got := filterDshVersions(raw, tags)
 	var versions []string
 	for _, e := range got {
 		versions = append(versions, e.Version)
 	}
-	want := []string{"0.2.1-alpha.1", "0.2.0-rc.2", "0.2.0-rc.1"}
+	want := []string{"0.3.1-alpha.1", "0.3.0-rc.2", "0.3.0-rc.1"}
 	if strings.Join(versions, ",") != strings.Join(want, ",") {
-		t.Fatalf("版本列表 = %v, want %v（必须降序、隐藏 0.2.0-rc.1 之前的版本（含 0.2.0-alpha.4），边界 rc.1 本身保留）", versions, want)
+		t.Fatalf("版本列表 = %v, want %v（必须降序、隐藏 0.3.0-rc.1 之前的版本（含 0.3.0-alpha.4），边界 rc.1 本身保留）", versions, want)
 	}
 	// 列表最高版本 = 「最新版本」与红点的判定基准
-	if got := newestOf(got); got != "0.2.1-alpha.1" {
-		t.Fatalf("列表最高版本 = %q, want 0.2.1-alpha.1", got)
+	if got := newestOf(got); got != "0.3.1-alpha.1" {
+		t.Fatalf("列表最高版本 = %q, want 0.3.1-alpha.1", got)
 	}
 	// dist-tag 要挂在对应版本上（前端据此显示 latest/alpha/next 标注）。
 	tagOf := map[string][]string{}
 	for _, e := range got {
 		tagOf[e.Version] = e.Tags
 	}
-	if strings.Join(tagOf["0.2.0-rc.2"], ",") != "latest" {
-		t.Errorf("0.2.0-rc.2 的标签 = %v, want [latest]", tagOf["0.2.0-rc.2"])
+	if strings.Join(tagOf["0.3.0-rc.2"], ",") != "latest" {
+		t.Errorf("0.3.0-rc.2 的标签 = %v, want [latest]", tagOf["0.3.0-rc.2"])
 	}
-	if strings.Join(tagOf["0.2.1-alpha.1"], ",") != "alpha" {
-		t.Errorf("0.2.1-alpha.1 的标签 = %v, want [alpha]", tagOf["0.2.1-alpha.1"])
+	if strings.Join(tagOf["0.3.1-alpha.1"], ",") != "alpha" {
+		t.Errorf("0.3.1-alpha.1 的标签 = %v, want [alpha]", tagOf["0.3.1-alpha.1"])
 	}
-	if len(tagOf["0.2.0-rc.1"]) != 0 {
-		t.Errorf("无 dist-tag 的版本不应带标签，实得 %v", tagOf["0.2.0-rc.1"])
+	if len(tagOf["0.3.0-rc.1"]) != 0 {
+		t.Errorf("无 dist-tag 的版本不应带标签，实得 %v", tagOf["0.3.0-rc.1"])
 	}
 }
 
@@ -171,12 +171,12 @@ func TestSnapshotPutsDeprecatedInstalledVersionsAtBottom(t *testing.T) {
 	_, srv := newServerTestManager(t, dataDir)
 
 	fakeInstalledVersion(t, dataDir, "0.1.9")      // 低于锚定版本，已停止维护
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2") // 正常版本
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2") // 正常版本
 
 	// 模拟一次镜像源拉取的结果（比本地多一版）。
 	srv.mu.Lock()
-	srv.versions = []DshVersionEntry{{Version: "0.2.1-alpha.1"}, {Version: "0.2.0-rc.2"}}
-	srv.newest = "0.2.1-alpha.1"
+	srv.versions = []DshVersionEntry{{Version: "0.3.1-alpha.1"}, {Version: "0.3.0-rc.2"}}
+	srv.newest = "0.3.1-alpha.1"
 	srv.mu.Unlock()
 
 	var order []string
@@ -185,15 +185,15 @@ func TestSnapshotPutsDeprecatedInstalledVersionsAtBottom(t *testing.T) {
 		order = append(order, e.Version)
 		byVersion[e.Version] = e
 	}
-	if got := strings.Join(order, ","); got != "0.2.1-alpha.1,0.2.0-rc.2,0.1.9" {
+	if got := strings.Join(order, ","); got != "0.3.1-alpha.1,0.3.0-rc.2,0.1.9" {
 		t.Fatalf("列表顺序 = %v，want 停止维护的 0.1.9 排在最后", order)
 	}
 	old := byVersion["0.1.9"]
 	if !old.Deprecated || !old.Installed {
 		t.Fatalf("0.1.9 应标 Deprecated + Installed，实得 %+v", old)
 	}
-	if byVersion["0.2.0-rc.2"].Deprecated {
-		t.Fatalf("0.2.0-rc.2 不该标 Deprecated: %+v", byVersion["0.2.0-rc.2"])
+	if byVersion["0.3.0-rc.2"].Deprecated {
+		t.Fatalf("0.3.0-rc.2 不该标 Deprecated: %+v", byVersion["0.3.0-rc.2"])
 	}
 }
 
@@ -203,10 +203,10 @@ func TestSwitchRejectsDeprecatedVersion(t *testing.T) {
 	dataDir := t.TempDir()
 	_, srv := newServerTestManager(t, dataDir)
 	fakeInstalledVersion(t, dataDir, "0.1.9")
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2")
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2")
 
 	cfg := GetConfig()
-	cfg.DshVersion = "0.2.0-rc.2"
+	cfg.DshVersion = "0.3.0-rc.2"
 	if err := SaveConfig(srv.renv, &cfg, false); err != nil {
 		t.Fatal(err)
 	}
@@ -218,13 +218,13 @@ func TestSwitchRejectsDeprecatedVersion(t *testing.T) {
 	if !strings.Contains(err.Error(), dshMinVersion) {
 		t.Fatalf("拒绝理由应点明最低版本 %s，实得 %v", dshMinVersion, err)
 	}
-	if got := GetConfig().DshVersion; got != "0.2.0-rc.2" {
+	if got := GetConfig().DshVersion; got != "0.3.0-rc.2" {
 		t.Fatalf("被拒绝的切换不该改配置，实得 %q", got)
 	}
 }
 
 func TestValidVersionArgRejectsPathTraversal(t *testing.T) {
-	for _, ok := range []string{"0.2.0-rc.2", "0.1.7-alpha.1", "1.0.0+build.1"} {
+	for _, ok := range []string{"0.3.0-rc.2", "0.1.7-alpha.1", "1.0.0+build.1"} {
 		if !validVersionArg(ok) {
 			t.Errorf("%q 应当被接受", ok)
 		}
@@ -242,8 +242,8 @@ func TestVersionListCacheServedUntilForced(t *testing.T) {
 	var reqs int32
 	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&reqs, 1)
-		_, _ = w.Write([]byte(`{"name":"@deepseek-ai/dsh","dist-tags":{"latest":"0.2.0-rc.2"},` +
-			`"versions":{"0.2.0-rc.2":{},"0.2.1-alpha.1":{}}}`))
+		_, _ = w.Write([]byte(`{"name":"@deepseek-ai/dsh","dist-tags":{"latest":"0.3.0-rc.2"},` +
+			`"versions":{"0.3.0-rc.2":{},"0.3.1-alpha.1":{}}}`))
 	}))
 	defer mirror.Close()
 	withMirrors(t, []npmMirror{{Name: "镜像一", URL: mirror.URL}})
@@ -287,14 +287,14 @@ func TestSelectedVersionRequiresInstalledDir(t *testing.T) {
 	upd, srv := newServerTestManager(t, dataDir)
 	_ = upd
 
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2")
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2")
 	fakeInstalledVersion(t, dataDir, "0.1.7-alpha.1")
 	// 空目录（下载到一半被杀）不算已安装。
 	if err := os.MkdirAll(filepath.Join(serverRootFor(srv.renv), "9.9.9", "node_modules"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := srv.installedVersions(); strings.Join(got, ",") != "0.2.0-rc.2,0.1.7-alpha.1" {
+	if got := srv.installedVersions(); strings.Join(got, ",") != "0.3.0-rc.2,0.1.7-alpha.1" {
 		t.Fatalf("已安装版本 = %v, want 降序的两份", got)
 	}
 
@@ -324,17 +324,17 @@ func TestSnapshotIncludesUnlistedInstalledVersion(t *testing.T) {
 	fakeInstalledVersion(t, dataDir, "0.1.9-rc.1")
 
 	srv.mu.Lock()
-	srv.versions = []DshVersionEntry{{Version: "0.2.0-rc.2", Tags: []string{"latest"}}}
-	srv.tags = map[string]string{"latest": "0.2.0-rc.2"}
-	srv.newest = "0.2.0-rc.2"
-	srv.latestTag = "0.2.0-rc.2"
+	srv.versions = []DshVersionEntry{{Version: "0.3.0-rc.2", Tags: []string{"latest"}}}
+	srv.tags = map[string]string{"latest": "0.3.0-rc.2"}
+	srv.newest = "0.3.0-rc.2"
+	srv.latestTag = "0.3.0-rc.2"
 	srv.mu.Unlock()
 
 	snap := srv.snapshot()
 	if len(snap.Versions) != 2 {
 		t.Fatalf("版本列表应含本地独有版本，实得 %+v", snap.Versions)
 	}
-	if snap.Versions[0].Version != "0.2.0-rc.2" || snap.Versions[1].Version != "0.1.9-rc.1" {
+	if snap.Versions[0].Version != "0.3.0-rc.2" || snap.Versions[1].Version != "0.1.9-rc.1" {
 		t.Fatalf("顺序应为版本降序，实得 %+v", snap.Versions)
 	}
 	if !snap.Versions[1].Installed || snap.Versions[1].Active {
@@ -352,10 +352,10 @@ func TestSnapshotIncludesUnlistedInstalledVersion(t *testing.T) {
 func TestRefreshDshStatusUsesNewestVersion(t *testing.T) {
 	dataDir := t.TempDir()
 	upd, srv := newServerTestManager(t, dataDir)
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2")
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2")
 
 	cfg := GetConfig()
-	cfg.DshVersion = "0.2.0-rc.2"
+	cfg.DshVersion = "0.3.0-rc.2"
 	if err := SaveConfig(srv.renv, &cfg, false); err != nil {
 		t.Fatal(err)
 	}
@@ -363,28 +363,28 @@ func TestRefreshDshStatusUsesNewestVersion(t *testing.T) {
 	// 1) 列表里有比选中更高的 alpha（虽然 dist-tags.latest 仍指向选中的这一版）→ 必须亮红点，
 	//    并把「最新版本」显示为列表最高版本。
 	srv.mu.Lock()
-	srv.versions = []DshVersionEntry{{Version: "0.2.1-alpha.1"}, {Version: "0.2.0-rc.2"}}
-	srv.newest = "0.2.1-alpha.1"
-	srv.latestTag = "0.2.0-rc.2" // 标签滞后：故意不跟着走
+	srv.versions = []DshVersionEntry{{Version: "0.3.1-alpha.1"}, {Version: "0.3.0-rc.2"}}
+	srv.newest = "0.3.1-alpha.1"
+	srv.latestTag = "0.3.0-rc.2" // 标签滞后：故意不跟着走
 	srv.mu.Unlock()
 	srv.refreshDshStatus()
-	if st := upd.getStatus(updateKindDsh); !st.HasUpdate || st.LatestVersion != "0.2.1-alpha.1" {
+	if st := upd.getStatus(updateKindDsh); !st.HasUpdate || st.LatestVersion != "0.3.1-alpha.1" {
 		t.Fatalf("列表里有更高版本时应报有更新（且最新版本取列表最高），实得 %+v", st)
 	}
 
 	// 2) 选中的就是列表最高版本 → 不亮（同一条 latest 标签也不再影响结论）。
 	srv.mu.Lock()
-	srv.versions = []DshVersionEntry{{Version: "0.2.1-alpha.1"}, {Version: "0.2.0-rc.2"}}
-	srv.newest = "0.2.1-alpha.1"
+	srv.versions = []DshVersionEntry{{Version: "0.3.1-alpha.1"}, {Version: "0.3.0-rc.2"}}
+	srv.newest = "0.3.1-alpha.1"
 	srv.mu.Unlock()
 	cfg = GetConfig()
-	cfg.DshVersion = "0.2.1-alpha.1"
+	cfg.DshVersion = "0.3.1-alpha.1"
 	if err := SaveConfig(srv.renv, &cfg, false); err != nil {
 		t.Fatal(err)
 	}
-	fakeInstalledVersion(t, dataDir, "0.2.1-alpha.1")
+	fakeInstalledVersion(t, dataDir, "0.3.1-alpha.1")
 	srv.refreshDshStatus()
-	if st := upd.getStatus(updateKindDsh); st.HasUpdate || st.LatestVersion != "0.2.1-alpha.1" {
+	if st := upd.getStatus(updateKindDsh); st.HasUpdate || st.LatestVersion != "0.3.1-alpha.1" {
 		t.Fatalf("选中最高版本时不应报有更新: %+v", st)
 	}
 
@@ -405,7 +405,7 @@ func TestRefreshDshStatusUsesNewestVersion(t *testing.T) {
 	srv.newest = ""
 	srv.mu.Unlock()
 	cfg = GetConfig()
-	cfg.DshVersion = "0.2.0-rc.2"
+	cfg.DshVersion = "0.3.0-rc.2"
 	if err := SaveConfig(srv.renv, &cfg, false); err != nil {
 		t.Fatal(err)
 	}
@@ -627,25 +627,25 @@ func TestCancelInstallClearsDirAndNpmCache(t *testing.T) {
 func TestDeleteVersionRules(t *testing.T) {
 	dataDir := t.TempDir()
 	_, srv := newServerTestManager(t, dataDir)
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2")
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2")
 	fakeInstalledVersion(t, dataDir, "0.1.7-alpha.1")
 
 	cfg := GetConfig()
-	cfg.DshVersion = "0.2.0-rc.2"
+	cfg.DshVersion = "0.3.0-rc.2"
 	if err := SaveConfig(srv.renv, &cfg, false); err != nil {
 		t.Fatal(err)
 	}
 
 	// 正在使用的版本不允许删除（否则控制台会显示「未安装」而 dsh 还在跑）。
-	if err := srv.Delete("0.2.0-rc.2"); err == nil || !strings.Contains(err.Error(), "当前正在使用") {
+	if err := srv.Delete("0.3.0-rc.2"); err == nil || !strings.Contains(err.Error(), "当前正在使用") {
 		t.Fatalf("删除当前版本应被拒绝，实际: %v", err)
 	}
-	if _, err := os.Stat(srv.versionDir("0.2.0-rc.2")); err != nil {
+	if _, err := os.Stat(srv.versionDir("0.3.0-rc.2")); err != nil {
 		t.Fatalf("被拒绝时不应改动目录: %v", err)
 	}
 
 	// 非法版本号一律拒绝（会成为相对路径）。
-	if err := srv.Delete("../0.2.0-rc.2"); err == nil {
+	if err := srv.Delete("../0.3.0-rc.2"); err == nil {
 		t.Fatal("含路径分隔符的版本号必须被拒绝")
 	}
 
@@ -664,7 +664,7 @@ func TestDeleteVersionRules(t *testing.T) {
 func TestSwitchVersion(t *testing.T) {
 	dataDir := t.TempDir()
 	upd, srv := newServerTestManager(t, dataDir)
-	fakeInstalledVersion(t, dataDir, "0.2.0-rc.2")
+	fakeInstalledVersion(t, dataDir, "0.3.0-rc.2")
 
 	// 「其它插件可更新」的后台结论是按**当时选中的 dsh 版本**做兼容性筛选的
 	// （plugin_update.go 的 newestCompatiblePluginVersion）：换版本后必须作废。
@@ -703,19 +703,19 @@ func TestSwitchVersion(t *testing.T) {
 		t.Fatalf("被拒绝的切换不应清掉插件更新缓存，实际剩 %d 条", got)
 	}
 
-	if err := srv.Switch("0.2.0-rc.2"); err != nil {
+	if err := srv.Switch("0.3.0-rc.2"); err != nil {
 		t.Fatalf("切换失败: %v", err)
 	}
-	if got := GetConfig().DshVersion; got != "0.2.0-rc.2" {
-		t.Fatalf("配置里的选中版本 = %q, want 0.2.0-rc.2", got)
+	if got := GetConfig().DshVersion; got != "0.3.0-rc.2" {
+		t.Fatalf("配置里的选中版本 = %q, want 0.3.0-rc.2", got)
 	}
 	// 换版本后旧结论可能指向一个在新版本上不兼容的候选，必须作废。
 	if got := len(upd.pagePluginUpdates()); got != 0 {
 		t.Fatalf("切换版本后应清空「其它插件可更新」的缓存，实际剩 %d 条", got)
 	}
 	// 终端稳定入口必须跟着切到新版本（终端会话不会重算 PATH）。
-	if got, err := os.Readlink(serverShimDshFor(srv.renv)); err != nil || got != versionDshBinFor(srv.renv, "0.2.0-rc.2") {
-		t.Fatalf("shim target = %q, err = %v, want %q", got, err, versionDshBinFor(srv.renv, "0.2.0-rc.2"))
+	if got, err := os.Readlink(serverShimDshFor(srv.renv)); err != nil || got != versionDshBinFor(srv.renv, "0.3.0-rc.2") {
+		t.Fatalf("shim target = %q, err = %v, want %q", got, err, versionDshBinFor(srv.renv, "0.3.0-rc.2"))
 	}
 	select {
 	case <-startDone:
@@ -730,7 +730,7 @@ func TestSwitchVersion(t *testing.T) {
 	mu.Lock()
 	calls = nil
 	mu.Unlock()
-	if err := srv.Switch("0.2.0-rc.2"); err == nil || !strings.Contains(err.Error(), "已经是当前版本") {
+	if err := srv.Switch("0.3.0-rc.2"); err == nil || !strings.Contains(err.Error(), "已经是当前版本") {
 		t.Fatalf("重复切换应被拒绝，实际: %v", err)
 	}
 	if got := snapshot(); got != "" {
@@ -925,12 +925,12 @@ func TestCancelInstallNeverOverwritesTerminalState(t *testing.T) {
 	}
 }
 
-// 低于 dshMinVersion 的版本不允许安装：列表里已经过滤掉它们（0.2.0 之前的客户端控制台
+// 低于 dshMinVersion 的版本不允许安装：列表里已经过滤掉它们（0.3.0 之前的客户端控制台
 // 不再维护），直接调 API 也必须拒绝，否则会装出一个控制台用不了的版本。
 func TestInstallRejectsVersionBelowMin(t *testing.T) {
 	dataDir := t.TempDir()
 	_, srv := newServerTestManager(t, dataDir)
-	for _, v := range []string{"0.1.6", "0.1.7-rc.2", "0.2.0-alpha.4"} {
+	for _, v := range []string{"0.1.6", "0.1.7-rc.2", "0.2.0-rc.1", "0.2.9", "0.3.0-alpha.4"} {
 		if err := srv.Install(v); err == nil {
 			t.Fatalf("低于 %s 的版本（%s）不该被安装", dshMinVersion, v)
 		} else if !strings.Contains(err.Error(), dshMinVersion) {

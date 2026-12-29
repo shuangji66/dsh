@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAlphaVersion, visibleVersions } from '@/utils/versionFilter'
+import { isAlphaVersion, isVersionAtLeast, visibleVersions } from '@/utils/versionFilter'
 import type { DshVersionEntry } from '@/serverapi'
 
 const v = (version: string, extra: Partial<DshVersionEntry> = {}): DshVersionEntry => ({ version, ...extra })
@@ -59,5 +59,18 @@ describe('visibleVersions', () => {
 
   it('没有 tags 的行一律保留', () => {
     expect(visibleVersions([v('9.9.9')], true).map((r) => r.version)).toEqual(['9.9.9'])
+  })
+})
+
+describe('isVersionAtLeast', () => {
+  it('按 major.minor 判断，预发布也算达到该次版本', () => {
+    expect(isVersionAtLeast('0.4.0', 0, 4)).toBe(true)
+    expect(isVersionAtLeast('0.4.0-rc.1', 0, 4)).toBe(true)
+    expect(isVersionAtLeast('0.4.1-alpha.1', 0, 4)).toBe(true)
+    expect(isVersionAtLeast('0.5.0', 0, 4)).toBe(true)
+    expect(isVersionAtLeast('1.0.0', 0, 4)).toBe(true)
+    expect(isVersionAtLeast('0.3.0-rc.5', 0, 4)).toBe(false)
+    expect(isVersionAtLeast('0.3.9', 0, 4)).toBe(false)
+    expect(isVersionAtLeast('garbage', 0, 4)).toBe(false)
   })
 })

@@ -391,7 +391,7 @@ func TestDshStartAndCommandsRequireManagedNode(t *testing.T) {
 	}
 	// 服务器侧安装 dsh 版本同样必须拒绝（不回落系统 npm）。
 	srv := newServerManager(renv, dsh, nil)
-	if err := srv.Install("0.2.0-rc.2"); err == nil || !strings.Contains(err.Error(), "Node.js runtime is not installed") {
+	if err := srv.Install("0.3.0-rc.2"); err == nil || !strings.Contains(err.Error(), "Node.js runtime is not installed") {
 		t.Fatalf("未安装托管 Node.js 时安装 dsh 版本必须拒绝，实得 %v", err)
 	}
 }

@@ -52,13 +52,13 @@ const (
 	// dshPackageName 是 dsh 在 npm 上的包名。
 	dshPackageName = "@deepseek-ai/dsh"
 	// dshMinVersion 是控制台允许下载/切换的最低 dsh 版本：**列表里更早的版本一律隐藏**
-	// （锚定 0.2.0-rc.1 及更新版本，见 filterDshVersions）。
+	// （锚定 0.3.0-rc.1 及更新版本，见 filterDshVersions）。
 	// 技术背景：0.1.7-alpha.1 起 dsh 前端才全部走文档相对路径（靠 <base href="./"> 自己
 	// 拼出挂载前缀），更早的版本在控制台的子路径挂载（<AdminBaseURL>/dsh）下必然
-	// 404；这条线现在抬到 0.2.0-rc.1 —— 0.2.0 之前的客户端
+	// 404；这条线现在抬到 0.3.0-rc.1 —— 0.3.0 之前的客户端
 	// 已不再维护（当年针对它们的反代兼容代码也随 dsh 上游自修陆续移除，见 README
-	// 「反代对 dsh 产物的改写（已全部移除）」），控制台只对 0.2.0-rc.1 及更新的版本负责。
-	dshMinVersion = "0.2.0-rc.1"
+	// 「反代对 dsh 产物的改写（已全部移除）」），控制台只对 0.3.0-rc.1 及更新的版本负责。
+	dshMinVersion = "0.3.0-rc.1"
 	// dshMirrorTimeout 是单次镜像源请求的超时（「5 秒没反应就判这次失败」）。
 	dshMirrorTimeout = 5 * time.Second
 	// dshInstallCancelGrace 是取消安装时先 SIGTERM、再 SIGKILL 的宽限时间。

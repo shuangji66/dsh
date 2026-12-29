@@ -526,6 +526,7 @@ const zh = {
   dsh_ver_deprecated: '停止维护',
   dsh_ver_switch_to_latest: '切换到 {v}',
   dsh_ver_switch_from_deprecated_msg: '当前使用的 dsh {cur} 已停止维护，切换后无法再切回。确定切换到 dsh {v} 吗？切换会停止 dsh 服务并以该版本重新启动，期间服务短暂中断。',
+  dsh_ver_switch_format_warning: '注意：升级 0.4.0 后对话格式升至 V3，无法回退。',
 
   // 受管插件（插件市场 dshmarket / 增强插件 dsh-fnos-advanced）：都是普通 profile
   // 插件，未安装时由控制台装上。两个插件共用一份弹窗与一套文案，{name} 按插件注入。
@@ -1416,6 +1417,7 @@ const en: Record<keyof typeof zh, string> = {
   dsh_ver_deprecated: 'Unsupported',
   dsh_ver_switch_to_latest: 'Switch to {v}',
   dsh_ver_switch_from_deprecated_msg: 'The dsh {cur} in use is no longer supported, and you cannot switch back to it. Switch to dsh {v}? This stops the dsh service and restarts it with that version, so expect a short interruption.',
+  dsh_ver_switch_format_warning: 'Note: after upgrading to 0.4.0, the conversation format is upgraded to V3 and cannot be rolled back.',
 
   // Managed plugins (plugin market dshmarket / enhanced plugin dsh-fnos-advanced): plain
   // profile plugins, installed by the console when missing. Both share one dialog and one

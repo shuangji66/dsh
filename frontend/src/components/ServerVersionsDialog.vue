@@ -6,7 +6,7 @@ import { useBodyScrollLock } from '@/composables/useBodyScrollLock'
 import { useDialogA11y } from '@/composables/useDialogA11y'
 import { useHideAlphaVersions, setHideAlpha } from '@/composables/useHideAlphaVersions'
 import { useReleaseNotes } from '@/composables/useReleaseNotes'
-import { visibleVersions } from '@/utils/versionFilter'
+import { isVersionAtLeast, visibleVersions } from '@/utils/versionFilter'
 import DialogCloseButton from '@/components/DialogCloseButton.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import GithubIconLink from '@/components/GithubIconLink.vue'
@@ -58,12 +58,22 @@ const switchingFromDeprecated = computed(() => {
   return cur !== '' && allRows.value.some((r) => r.version === cur && r.deprecated)
 })
 
-// 切换确认文案：从停止维护的旧版切走时，多一句「不能切回」的说明。
-const switchConfirmMessage = computed(() =>
-  switchingFromDeprecated.value
+// 切换涉及 0.4.0 及更新版本（升上去或从中降下来）时，确认弹窗里额外提一句：
+// 对话格式会升级至 V3 且无法回退。
+const switchShowsFormatWarning = computed(() =>
+  isVersionAtLeast(pendingVersion.value, 0, 4)
+  || isVersionAtLeast(props.status?.selected || '', 0, 4))
+
+// 切换确认文案：从停止维护的旧版切走时，多一句「不能切回」的说明；
+// 切换涉及 0.4.0+ 时补一句对话格式升级、无法回退的提醒。
+const switchConfirmMessage = computed(() => {
+  const base = switchingFromDeprecated.value
     ? t('dsh_ver_switch_from_deprecated_msg', { v: pendingVersion.value, cur: props.status?.selected || '' })
     : t('dsh_ver_switch_confirm_msg', { v: pendingVersion.value })
-)
+  return switchShowsFormatWarning.value
+    ? `${base}\n\n${t('dsh_ver_switch_format_warning')}`
+    : base
+})
 
 // 正在安装的那一份（同一时刻只有一个）：只有它这一行显示进度。
 const install = computed(() => props.status?.install ?? null)

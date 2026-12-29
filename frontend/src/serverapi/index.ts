@@ -69,7 +69,6 @@ export interface AppConfig {
   // NPM_CONFIG_REGISTRY 注入 dsh 进程，dsh 派生的 pnpm / npm 也走该源。
   // 保存后需重启 dsh 才生效（后端见 config.go 的 NpmEnvEnabled 与 dsh.go 的 buildEnv）。
   npmEnvEnabled: boolean
-  authEnabled: boolean
   password?: string
   authTTLHours: number
   // node 堆内存上限（MB）。未设置时由后端按当前 node 版本自身的堆上限补齐

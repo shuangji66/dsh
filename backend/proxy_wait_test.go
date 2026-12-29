@@ -39,7 +39,6 @@ func newProxyFixture(t *testing.T, dshPort int) *proxyFixture {
 	prev := GetConfig()
 	cfg := prev
 	cfg.DshPort = dshPort
-	cfg.AuthEnabled = true
 	cfg.Password = proxyTestPassword
 	initConfig(&cfg)
 	t.Cleanup(func() { initConfig(&prev) })
@@ -714,7 +713,6 @@ func TestProxyNotInstalledPhaseGoesStaleOnceVersionSelected(t *testing.T) {
 	prev := GetConfig()
 	cfg := prev
 	cfg.DshPort = port
-	cfg.AuthEnabled = true
 	cfg.Password = proxyTestPassword
 	cfg.DshVersion = "0.2.0"
 	initConfig(&cfg)

@@ -20,7 +20,6 @@ export const useSettingsStore = defineStore('settings', () => {
     npmRegistry: 'aliyun',
     // 「加速dsh」默认开启（与后端 defaultConfig 一致）
     npmEnvEnabled: true,
-    authEnabled: true,
     password: '',
     authTTLHours: 4,
     // 0 = 未设置：真实值由后端按当前 node 自身的堆上限补齐（runtime.nodeHeapLimitMB），

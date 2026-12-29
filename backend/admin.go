@@ -510,9 +510,9 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	} else if req.Config.Password == "" {
 		req.Config.Password = GetConfig().Password
 	}
-	// 保存前校验密码强度：仅当开启登录鉴权时校验（≥8位，含字母、数字、标点）；
-	// 关闭鉴权时不校验，允许保留任意历史密码，避免切换开关被旧密码拦截。
-	if req.Config.AuthEnabled && req.Config.Password != "" {
+	// 保存前校验密码强度（≥8位，含字母、数字、标点）：登录鉴权恒开启，
+	// 非空的新口令一律要过强度校验。
+	if req.Config.Password != "" {
 		if v := validatePassword(req.Config.Password); v != "" {
 			writeErrU(w, http.StatusBadRequest, "err_password_weak", "密码不符合要求：%s", "detail", v)
 			return

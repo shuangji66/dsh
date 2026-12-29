@@ -141,20 +141,16 @@ func main() {
 	reconcileNodeRuntime(&renv)
 
 	auth := NewAuth()
-	if cfg.AuthEnabled {
-		if cfg.Password == "" {
-			logWarn("[auth] no password configured - login auth disabled, console is open to anyone")
-		} else if v := validatePassword(cfg.Password); v != "" {
-			// 强度不合规**不**等于关闭鉴权：这条密码照旧参与会话 cookie 的校验与
-			// 签发（见 isAuthed），只是提醒用户换一个更安全的。措辞必须与真实
-			// 行为一致 —— 旧文案写成 "login auth disabled"，会把「鉴权其实开着」
-			// 说成「已关闭」。
-			logError("[auth] password strength is weak (%s) - still used for login auth, please change it", v)
-		} else {
-			logInfo("[auth] login auth enabled")
-		}
+	if cfg.Password == "" {
+		logWarn("[auth] no password configured - console is open to anyone")
+	} else if v := validatePassword(cfg.Password); v != "" {
+		// 强度不合规**不**等于关闭鉴权：这条密码照旧参与会话 cookie 的校验与
+		// 签发（见 isAuthed），只是提醒用户换一个更安全的。措辞必须与真实
+		// 行为一致 —— 旧文案写成 "login auth disabled"，会把「鉴权其实开着」
+		// 说成「已关闭」。
+		logError("[auth] password strength is weak (%s) - still used for login auth, please change it", v)
 	} else {
-		logWarn("[auth] login auth disabled by config (authEnabled=false)")
+		logInfo("[auth] login auth enabled")
 	}
 
 	dsh := NewDshManager(&renv)

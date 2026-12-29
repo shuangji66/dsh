@@ -226,17 +226,13 @@ func parseCookies(header string) map[string]string {
 
 // isAuthed reports whether the request carries a valid session cookie.
 //
-// 「放行」的判据只有两条：未启用鉴权（AuthEnabled=false），或启用了鉴权但访问密码为
-// 空（无密码即无门可守，历史行为如此）。**不要**再为「密码强度不合规」放行：
-// 密码强度只影响提示，被接受的密码始终按原值参与校验（见 main.go 的日志，
-// 以及 validatePassword 的调用点）。历史上这里还有一个 `a.validateErr != ""`
-// 短路分支，而 validateErr 全仓从未被赋值 —— 等于一个永不生效、却让读者以为
-// 「强度不合规就放行」的死开关，已删除。
+// 登录鉴权恒开启（没有开关）；唯一「放行」的情况是访问密码为空（无密码即无门可守，
+// 历史行为如此）。**不要**为「密码强度不合规」放行：密码强度只影响提示，被接受的密码
+// 始终按原值参与校验（见 main.go 的日志，以及 validatePassword 的调用点）。历史上这里
+// 还有一个 `a.validateErr != ""` 短路分支，而 validateErr 全仓从未被赋值 —— 等于一个
+// 永不生效、却让读者以为「强度不合规就放行」的死开关，已删除。
 func (a *Auth) isAuthed(r *http.Request) bool {
 	c := GetConfig()
-	if !c.AuthEnabled {
-		return true
-	}
 	if c.Password == "" {
 		return true // no-password passthrough mode
 	}
@@ -679,9 +675,6 @@ func serveLoginPage(w http.ResponseWriter, errCode, next string, mount proxyMoun
 // 否则子路径部署下浏览器会被送出挂载目录（r.URL 已由反代剥掉前缀，见 stripMount）。
 func (a *Auth) handleAuthRoutes(w http.ResponseWriter, r *http.Request, mount proxyMount) bool {
 	c := GetConfig()
-	if !c.AuthEnabled {
-		return false
-	}
 	u := r.URL
 	// next 是挂载内路径（反代门禁按剥前缀后的路径记录）：GET 时带进表单 action，
 	// 登录失败重试时也不能丢（否则重试一次就回到挂载根）。

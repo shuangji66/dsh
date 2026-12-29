@@ -79,8 +79,6 @@ function readonlyLabel(s: McpServer): string {
       return t('mcp_readonly_servers')
     case 'external':
       return t('mcp_readonly_external')
-    case 'builtin':
-      return t('mcp_readonly_builtin')
     default:
       return ''
   }

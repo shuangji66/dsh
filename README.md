@@ -236,7 +236,6 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `dsh_port` / `TARGET_PORT` | dsh web 端口 | `13080` |
 | `proxy_mode` | 设为 `1` 时默认打开设置页的「代理dsh」（只影响 dsh 进程自身的出网） | `0` |
 | `proxy_addr` | 代理地址（「代理dsh」使用） | `http://127.0.0.1:7890` |
-| `auth_mode` / `PROXY_AUTH` | 启用鉴权 | `true` |
 | `password` | 登录密码 | 空 |
 | `auth_ttl_hours` | 登录鉴权有效期（小时） | `4` |
 | `TRIM_API_TOKEN` / `TRIM_APPNAME` | fnOS gateway 凭据 | — |
@@ -281,7 +280,7 @@ dsh 进程还会拿到 **`DSH_AGENTS_HOME=$HOME/.agents`**（共享 agent 配置
 `/bin/bash`（见 `terminal.go` 的 `terminalEnv`），两边保持一致。
 
 运行时配置（`config.json`）字段：`dshPort`、`proxyPort`、`proxyEnabled`、
-`proxyAddr`、`npmRegistry`、`authEnabled`、`password`、`authTTLHours`、`dshMemLimit`、
+`proxyAddr`、`npmRegistry`、`password`、`authTTLHours`、`dshMemLimit`、
 `dshMemAuto`、`dshEnvEnabled`、`dshVersion`、`nodeVersion`。其中 `dshVersion` 是
 **当前选中的 dsh 版本**（即 `${TRIM_PKGVAR}/server/` 下的目录名，空 = 未安装），由概览页的
 版本列表写入，设置页不暴露；`nodeVersion` 是**当前生效的托管 Node.js 版本**（运行时页管理，
@@ -556,7 +555,7 @@ popstate 派发到控制台的 window。注意这个长度是**组件挂载时**
 鉴权。因此**局域网直连端口的伪造请求仍然要登录**；网关线上不带身份头、或身份头
 不完整时也退回原有 Cookie 鉴权（例如本机进程直连 socket）。
 
-设置页「启用登录鉴权」开关下方有对应提示：网关访问跳过鉴权，端口访问建议开启鉴权。
+登录鉴权恒开启（设置页没有开关）；只有访问密码为空时才放行（无密码即无门可守）。
 
 ---
 
@@ -968,8 +967,8 @@ PATH，不能用来解析「当前选中的版本」。
 ## 常见问题排查
 
 - **Admin socket 已被占用** — 说明已有实例在运行，主进程会直接退出。
-- **鉴权未启用** — 只有未设置 `password`（或关闭鉴权开关）时后端才打印「任何人可访问」的
-  警告；密码强度不合规只会记一条 ERROR，该密码仍用于登录鉴权。
+- **鉴权未启用** — 登录鉴权恒开启（没有关闭开关）；只有未设置 `password` 时后端才打印
+  「任何人可访问」的警告；密码强度不合规只会记一条 ERROR，该密码仍用于登录鉴权。
 - **反代停在「无法获取 dsh 访问凭据」** — 首次等待窗口（20 秒）内没拿到可用 token，上一代
   会话 cookie 也探测不通；控制台会在后台继续重试（最长 5 分钟），等待页停在 `auth-failed`。
   可重启 dsh 或查看日志；不会再放行到没有凭据的 dsh。

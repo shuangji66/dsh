@@ -31,7 +31,6 @@ func authFixture(t *testing.T) (*Auth, string) {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })
 	cfg := defaultConfig()
-	cfg.AuthEnabled = true
 	cfg.Password = proxyTestPassword
 	initConfig(&cfg)
 	return NewAuth(), keyFile
@@ -150,7 +149,6 @@ func TestSessionSecretPersistsAcrossInstances(t *testing.T) {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })
 	cfg := defaultConfig()
-	cfg.AuthEnabled = true
 	cfg.Password = proxyTestPassword
 	initConfig(&cfg)
 

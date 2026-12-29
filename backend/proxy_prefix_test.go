@@ -36,7 +36,6 @@ func newMountedFixture(t *testing.T, dshPort int, baseURL string) *proxyFixture 
 	prev := GetConfig()
 	cfg := prev
 	cfg.DshPort = dshPort
-	cfg.AuthEnabled = true
 	cfg.Password = proxyTestPassword
 	initConfig(&cfg)
 	t.Cleanup(func() { initConfig(&prev) })
@@ -300,7 +299,7 @@ func TestProxyMountUpgradeStripsPrefix(t *testing.T) {
 	prev := GetConfig()
 	cfg := prev
 	cfg.DshPort = ln.Addr().(*net.TCPAddr).Port
-	cfg.AuthEnabled = false // 鉴权分支已由其他用例覆盖，这里只看路径换算
+	cfg.Password = "" // 只看路径换算，密码为空时 isAuthed 放行
 	initConfig(&cfg)
 	t.Cleanup(func() { initConfig(&prev) })
 

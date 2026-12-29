@@ -28,7 +28,6 @@ func authNextFixture(t *testing.T) *Auth {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })
 	cfg := defaultConfig()
-	cfg.AuthEnabled = true
 	cfg.Password = authNextPassword
 	initConfig(&cfg)
 	return NewAuth()

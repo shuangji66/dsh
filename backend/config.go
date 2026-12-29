@@ -42,10 +42,11 @@ type AppConfig struct {
 	// 只认自己的 pnpm_config_* / PNPM_CONFIG_* 前缀），npm 才读 npm_config_*。
 	// 关闭时控制台不注入、也不剥除同名变量（那是用户自己的环境）；控制台自身的安装
 	// 始终显式带 --registry=<所选源>，不受这个开关影响。保存后需重启 dsh 才生效。
-	NpmEnvEnabled bool   `json:"npmEnvEnabled"`
-	AuthEnabled   bool   `json:"authEnabled"`
-	Password      string `json:"password,omitempty"`
-	AuthTTLHours  int    `json:"authTTLHours"` // 登录鉴权有效期（小时），默认 4
+	NpmEnvEnabled bool `json:"npmEnvEnabled"`
+	// 登录鉴权恒开启（没有 authEnabled 开关，旧配置里的 authEnabled 字段加载时被忽略）；
+	// Password 为空时没有可校验的口令，沿用历史行为直接放行（见 auth.go 的 isAuthed）。
+	Password     string `json:"password,omitempty"`
+	AuthTTLHours int    `json:"authTTLHours"` // 登录鉴权有效期（小时），默认 4
 	// dsh 进程内存限制（MB），通过 NODE_OPTIONS 生效。
 	// 未设置（0，首次启动或旧配置缺字段）时由 detectNodeHeapLimitMB 取当前 node
 	// 自身的堆上限（`v8.getHeapStatistics().heap_size_limit` 折算为 MB）兜底，
@@ -211,7 +212,6 @@ func loadRuntimeEnv() RuntimeEnv {
 
 func defaultConfig() AppConfig {
 	dshPort := atoi(envOr("dsh_port", envOr("TARGET_PORT", "13080")))
-	authEnabled := envBool(envOr("auth_mode", envOr("PROXY_AUTH", "true")))
 	proxyEnabled := os.Getenv("proxy_mode") == "1"
 	return AppConfig{
 		DshPort:      dshPort,
@@ -224,7 +224,6 @@ func defaultConfig() AppConfig {
 		// pnpm 默认直连 registry.npmjs.org，插件安装与 agent 执行的 npm 命令都会
 		// 卡在网络上，而这台设备本来就要用镜像源装 dsh 与插件。
 		NpmEnvEnabled: true,
-		AuthEnabled:   authEnabled,
 		Password:      os.Getenv("password"),
 		AuthTTLHours:  envOrInt("auth_ttl_hours", 4),
 		// DshMemLimit 不在此写死：留 0 表示「未设置」，由 LoadConfig 按当前 node
@@ -403,8 +402,8 @@ func loadJSONFile(path string, def *AppConfig) *AppConfig {
 	// 例如旧配置没有 dshMemAuto 时仍保持默认 true（由系统 node 自动分配内存）。
 	v := *def
 	if err := json.Unmarshal(data, &v); err != nil {
-		// 解析失败不能静默：调用方会退回默认配置（AuthEnabled 默认 true 但密码通常
-		// 来自环境变量、可能为空），用户看到的是「设置全没了」。至少让日志里有现场。
+		// 解析失败不能静默：调用方会退回默认配置（密码来自环境变量、可能为空），
+		// 用户看到的是「设置全没了」。至少让日志里有现场。
 		logError("[config] failed to parse %s, falling back to defaults: %v", path, err)
 		return def
 	}

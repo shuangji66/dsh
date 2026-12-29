@@ -7,13 +7,15 @@ package main
 // 一个永不生效的死开关，却让人误以为「密码强度不合规就放行所有人」；同时 main.go
 // 打印的是 "login auth disabled"，把「鉴权其实开着」说成「已关闭」。
 //
-// 现在的语义：放行只有两条判据 —— 未启用鉴权（authEnabled=false），或启用了鉴权但
-// 密码为空；密码强度不合规只是日志提醒，被接受的密码始终按原值参与校验/签发。
+// 现在的语义：登录鉴权恒开启（没有 authEnabled 开关），唯一的放行判据是密码为空；
+// 密码强度不合规只是日志提醒，被接受的密码始终按原值参与校验/签发。
 
 import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -23,7 +25,7 @@ import (
 // 防止将来又加回一个永不复位、却写着「放行」的字段。
 func TestAuthHasNoDeadValidateErrSwitch(t *testing.T) {
 	if _, ok := reflect.TypeOf(Auth{}).FieldByName("validateErr"); ok {
-		t.Fatal("Auth.validateErr 应已删除：isAuthed 的放行判据只有「未启用鉴权」与「密码为空」")
+		t.Fatal("Auth.validateErr 应已删除：isAuthed 的放行判据只有「密码为空」")
 	}
 }
 
@@ -33,7 +35,6 @@ func TestWeakPasswordStillEnforced(t *testing.T) {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })
 	cfg := defaultConfig()
-	cfg.AuthEnabled = true
 	cfg.Password = "abc" // 明显不合规（长度不足、缺数字/标点），但仍然是唯一的口令
 	initConfig(&cfg)
 	if v := validatePassword(cfg.Password); v == "" {
@@ -72,24 +73,43 @@ func TestWeakPasswordStillEnforced(t *testing.T) {
 	}
 }
 
-// 未启用鉴权 / 密码为空：这两条才是「放行」的判据。
-func TestPassthroughOnlyWhenAuthDisabledOrPasswordEmpty(t *testing.T) {
+// 密码为空是唯一的「放行」判据：鉴权恒开启，旧配置里的 authEnabled=false 不再生效。
+func TestPassthroughOnlyWhenPasswordEmpty(t *testing.T) {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })
 	a := NewAuth()
 
 	cfg := defaultConfig()
-	cfg.AuthEnabled = false
-	initConfig(&cfg)
-	if !a.isAuthed(httptest.NewRequest(http.MethodGet, "/", nil)) {
-		t.Fatal("未启用鉴权时不应要求登录")
-	}
-
-	cfg = defaultConfig()
-	cfg.AuthEnabled = true
 	cfg.Password = ""
 	initConfig(&cfg)
 	if !a.isAuthed(httptest.NewRequest(http.MethodGet, "/", nil)) {
-		t.Fatal("启用了鉴权但密码为空时应放行（无密码即无门可守）")
+		t.Fatal("密码为空时应放行（无密码即无门可守）")
+	}
+
+	cfg = defaultConfig()
+	cfg.Password = "Enforced-1!"
+	initConfig(&cfg)
+	if a.isAuthed(httptest.NewRequest(http.MethodGet, "/", nil)) {
+		t.Fatal("设置了密码时必须要求登录")
+	}
+}
+
+// 旧配置文件里的 authEnabled=false 是未知字段，加载时忽略：设置了密码仍然要求登录。
+func TestLegacyAuthEnabledFalseIsIgnored(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"password":"Legacy-12!","authEnabled":false}`), 0o600); err != nil {
+		t.Fatalf("写入配置失败: %v", err)
+	}
+	def := defaultConfig()
+	cfg := loadJSONFile(path, &def)
+	if cfg == nil || cfg.Password != "Legacy-12!" {
+		t.Fatalf("配置未按预期加载: %+v", cfg)
+	}
+	prev := GetConfig()
+	t.Cleanup(func() { initConfig(&prev) })
+	initConfig(cfg)
+	if NewAuth().isAuthed(httptest.NewRequest(http.MethodGet, "/", nil)) {
+		t.Fatal("旧配置 authEnabled=false 不得再关闭登录鉴权")
 	}
 }

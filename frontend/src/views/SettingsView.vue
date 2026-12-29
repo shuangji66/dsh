@@ -16,7 +16,6 @@ import { icons } from '@/utils/icons'
 // ① 即时保存 —— 改动/增删立刻 store.save() 落盘，不需要点「保存配置」：
 //    · 「代理dsh」开关 —— 重启 dsh 生效（代理是 dsh 启动时下发的环境变量）
 //    · 「自动设置」（堆内存）开关 —— 重启 dsh 生效
-//    · 「启用登录鉴权」开关 —— 立即生效
 //    · 控制台设置（主题/语言）—— 只写浏览器 localStorage，连后端都不过
 //    这些项各自弹的提示见下面各 on* 处理函数。
 //
@@ -118,11 +117,11 @@ function validatePassword(pwd: string): string {
 const PORT_MIN = 1025
 const PORT_MAX = 65535
 
-// 保存前校验：仅当开启登录鉴权且填写了密码时，才要求满足强度要求（≥8位，含字母、数字、标点）；
-// 关闭鉴权时不校验，与后端 handleSaveSettings 保持一致
+// 保存前校验：填写了新密码时要求满足强度要求（≥8位，含字母、数字、标点）；
+// 留空表示不修改密码，与后端 handleSaveSettings 保持一致
 function submit() {
   const pwd = config.value.password
-  if (config.value.authEnabled && pwd) {
+  if (pwd) {
     const err = validatePassword(pwd)
     if (err) {
       toast.show(err, 'error')
@@ -196,8 +195,8 @@ async function onNpmEnvToggle() {
 }
 
 // 堆内存「自动设置」开关：即时保存，提示需重启 dsh 生效。
-// 注意：保存被拒时（手动值 < MEM_LIMIT_MIN_MB）**不把开关回滚**，与鉴权开关的处理
-// 相反 —— 回滚成「自动设置」会让上面的输入框重新禁用，用户就没法把值改大了。
+// 注意：保存被拒时（手动值 < MEM_LIMIT_MIN_MB）**不把开关回滚** —— 回滚成
+// 「自动设置」会让上面的输入框重新禁用，用户就没法把值改大了。
 async function onMemAutoToggle() {
   if (!(await store.save(false))) return
   toast.show(t('saved_mem_restart'), 'info', 5000)
@@ -220,21 +219,6 @@ const memLimit = computed<number | string>({
   }
 })
 
-// 鉴权登录开关：即时保存。开启前先做前端密码强度校验（i18n 提示，失败回滚开关）；
-// 关闭鉴权时不校验密码，允许直接关闭。
-async function onAuthToggle() {
-  const pwd = config.value.password
-  if (config.value.authEnabled && pwd) {
-    const err = validatePassword(pwd)
-    if (err) {
-      config.value.authEnabled = false // 回滚开关，避免 UI 与后端状态不一致
-      toast.show(err, 'error')
-      return
-    }
-  }
-  if (!(await store.save(false))) return
-  toast.show(t('settings_toggle_saved'), 'success')
-}
 </script>
 
 <template>
@@ -247,14 +231,14 @@ async function onAuthToggle() {
       <button class="g-btn-secondary h-8 px-3 text-xs" :disabled="loading" @click="submit()">{{ t('settings_save') }}</button>
     </PageHeader>
 
-    <!-- 五个卡片：端口 / 运行环境 / 登录鉴权 / 加速设置 / 控制台设置。
-         桌面固定两列（2×2：控制台设置卡片在桌面隐藏），窄屏沿用 .g-card-grid
-         的自适应列数（手机为单列）。 -->
-    <div class="g-card-grid g-card-grid-2 g-fade-in">
-      <!-- ① 端口：dsh 端口 / 反代监听端口 -->
+    <!-- 四个卡片：访问 / 运行环境 / 加速设置 / 控制台设置。
+         桌面固定三列（控制台设置卡片在桌面隐藏，三张卡片一行），窄屏沿用
+         .g-card-grid 的自适应列数（手机为单列）。 -->
+    <div class="g-card-grid g-card-grid-3 g-fade-in">
+      <!-- ① 访问：dsh 端口 / 反代监听端口 / 访问密码 / 登录有效期（鉴权恒开启，无开关） -->
       <section class="g-card g-card-hover p-5 flex flex-col">
         <h2 class="font-display text-base font-semibold text-ink dark:text-white pb-3 mb-4 border-b border-line dark:border-[#2A2A32]">
-          {{ t('settings_card_port') }}
+          {{ t('settings_card_access') }}
         </h2>
 
         <div class="flex flex-col gap-4">
@@ -287,6 +271,51 @@ async function onAuthToggle() {
             />
             <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_proxy_port_hint') }}</p>
           </div>
+        </div>
+
+        <div class="mt-4">
+          <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">
+            {{ t('settings_password') }} <span class="text-ink-faint">{{ t('settings_password_hint') }}</span>
+          </label>
+          <div class="relative">
+            <input
+              :type="showPassword ? 'text' : 'password'"
+              v-model="config.password"
+              :placeholder="t('settings_password_placeholder')"
+              autocomplete="new-password"
+              class="g-input pr-10"
+              @change="onPendingChange"
+            />
+            <button
+              type="button"
+              @click="showPassword = !showPassword"
+              class="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-ink-soft dark:text-[#A6A6AD] hover:text-ink dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+              :title="showPassword ? t('settings_hide_password') : t('settings_show_password')"
+            >
+              <svg v-if="showPassword" xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              <svg v-else xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 登录有效期（小时，单位已在标签里说明，输入框内不再重复） -->
+        <div class="mt-4">
+          <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">
+            {{ t('settings_auth_ttl') }} <span class="text-ink-faint">{{ t('settings_auth_ttl_hour') }}</span>
+          </label>
+          <input
+            v-model.number="config.authTTLHours"
+            type="number"
+            min="1"
+            max="720"
+            step="1"
+            autocomplete="off"
+            class="g-input"
+            @change="onPendingChange"
+          />
+          <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">
+            {{ t('settings_auth_ttl_hint') }}
+          </p>
         </div>
       </section>
 
@@ -362,71 +391,8 @@ async function onAuthToggle() {
         </div>
       </section>
 
-      <!-- ③ 登录鉴权：开关 + 访问密码 + 登录有效期 -->
-      <section class="g-card g-card-hover p-5 flex flex-col">
-        <h2 class="font-display text-base font-semibold text-ink dark:text-white pb-3 mb-4 border-b border-line dark:border-[#2A2A32]">
-          {{ t('settings_card_auth') }}
-        </h2>
-
-        <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
-          <span class="text-sm font-medium text-ink dark:text-[#EDEDF0]">{{ t('settings_enable_auth') }}</span>
-          <span class="relative inline-flex items-center flex-shrink-0">
-            <input type="checkbox" v-model="config.authEnabled" class="sr-only peer" @change="onAuthToggle">
-            <span class="w-11 h-6 bg-[#E8E8EC] dark:bg-[#2A2A32] rounded-full peer peer-checked:bg-brand transition-colors"></span>
-            <span class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full transition-transform peer-checked:translate-x-5"></span>
-          </span>
-        </label>
-        <!-- 开关说明：网关访问本就跳过鉴权；端口访问在局域网内可达，建议保持开启。 -->
-        <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5 leading-relaxed">{{ t('settings_auth_gateway_hint') }}</p>
-
-        <div class="mt-4">
-          <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">
-            {{ t('settings_password') }} <span class="text-ink-faint">{{ t('settings_password_hint') }}</span>
-          </label>
-          <div class="relative">
-            <input
-              :type="showPassword ? 'text' : 'password'"
-              v-model="config.password"
-              :placeholder="t('settings_password_placeholder')"
-              autocomplete="new-password"
-              class="g-input pr-10"
-              @change="onPendingChange"
-            />
-            <button
-              type="button"
-              @click="showPassword = !showPassword"
-              class="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-ink-soft dark:text-[#A6A6AD] hover:text-ink dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-              :title="showPassword ? t('settings_hide_password') : t('settings_show_password')"
-            >
-              <svg v-if="showPassword" xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-              <svg v-else xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- 登录有效期（小时，单位已在标签里说明，输入框内不再重复） -->
-        <div class="mt-4">
-          <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">
-            {{ t('settings_auth_ttl') }} <span class="text-ink-faint">{{ t('settings_auth_ttl_hour') }}</span>
-          </label>
-          <input
-            v-model.number="config.authTTLHours"
-            type="number"
-            min="1"
-            max="720"
-            step="1"
-            autocomplete="off"
-            class="g-input"
-            @change="onPendingChange"
-          />
-          <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">
-            {{ t('settings_auth_ttl_hint') }}
-          </p>
-        </div>
-      </section>
-
-      <!-- ④ 加速设置：「代理dsh」开关 + 代理地址（开启时显示）+ npm 镜像源。
-           位置在「登录鉴权」之后（用户指定的卡片顺序）。 -->
+      <!-- ③ 加速设置：「代理dsh」开关 + 代理地址（开启时显示）+ npm 镜像源。
+           位置在「访问」之后。 -->
       <section class="g-card g-card-hover p-5 flex flex-col">
         <h2 class="font-display text-base font-semibold text-ink dark:text-white pb-3 mb-4 border-b border-line dark:border-[#2A2A32]">
           {{ t('settings_card_proxy') }}
@@ -475,7 +441,7 @@ async function onAuthToggle() {
         </div>
       </section>
 
-      <!-- ⑤ 控制台设置：主题 / 语言 / 显示 DeepSeek 账号卡片（都只存浏览器 localStorage）。
+      <!-- ④ 控制台设置：主题 / 语言 / 显示 DeepSeek 账号卡片（都只存浏览器 localStorage）。
            只在移动端（<md，左侧边栏被隐藏时）显示：桌面端的主题/语言入口在侧边栏底部，
            这里再摆一份是重复的；「显示 DeepSeek 账号卡片」本身也只对移动端有意义
            （桌面端恒显示该卡片，见 OverviewView）。断点与侧边栏的 `hidden md:flex`

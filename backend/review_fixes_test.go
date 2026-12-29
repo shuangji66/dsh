@@ -20,7 +20,6 @@ func TestSaveSettingsKeepsPasswordWhenEmpty(t *testing.T) {
 
 	cfg := defaultConfig()
 	cfg.Password = "Keep-Me-12_"
-	cfg.AuthEnabled = true
 	cfg.DshMemLimit = 2048
 	initConfig(&cfg)
 

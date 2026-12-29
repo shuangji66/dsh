@@ -263,15 +263,22 @@ func withSystemPathFallback(base string) string {
 // runtimePathDirsFor 返回要前置进 dsh/终端 PATH 的托管运行时目录（按优先级）。
 //
 // 顺序有意义：托管 node 的 bin 必须排在平台 PATH 之前，否则 `node`/`npm` 会解析到
-// 系统那份；`runtime/bin`（pnpm 稳定入口）紧随其后。没装托管 Node.js 时返回 nil，
-// 不把任何目录塞进 PATH（调用方另需在启动 dsh 前直接拒绝）。
+// 系统那份；`runtime/bin`（pnpm 稳定入口）紧随其后；最后是已安装的可选托管运行时
+// （gh / glab / python）。没装托管 Node.js 且没有可选工具时返回 nil（调用方另需在
+// 启动 dsh 前直接拒绝）。
 func runtimePathDirsFor(renv *RuntimeEnv) []string {
-	if selectedNodeVersionFor(renv) == "" {
-		return nil
+	var dirs []string
+	if selectedNodeVersionFor(renv) != "" {
+		dirs = append(dirs, managedNodeBinDirFor(renv))
+		if pnpmInstalledFor(renv, pnpmVersion) {
+			dirs = append(dirs, runtimeBinDirFor(renv))
+		}
 	}
-	dirs := []string{managedNodeBinDirFor(renv)}
-	if pnpmInstalledFor(renv, pnpmVersion) {
-		dirs = append(dirs, runtimeBinDirFor(renv))
+	// 可选托管运行时（gh / glab / python）装好后同样前置进 PATH。
+	for _, tool := range optionalToolsOrder {
+		if dir := toolBinDirFor(renv, tool); dir != "" {
+			dirs = append(dirs, dir)
+		}
 	}
 	return dirs
 }

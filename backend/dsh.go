@@ -1219,6 +1219,11 @@ func (m *DshManager) buildEnv() []string {
 	if m.renv.PnpmHome != "" {
 		set("PNPM_HOME=", m.renv.PnpmHome)
 	}
+	// gh / glab 的登录配置放在数据目录下（与系统 HOME 解耦，卸载重装保留登录态）。
+	if m.renv != nil {
+		set("GH_CONFIG_DIR=", toolConfigDirFor(m.renv, toolGH))
+		set("GLAB_CONFIG_DIR=", toolConfigDirFor(m.renv, toolGlab))
+	}
 
 	// 代理只作为环境变量交给 dsh。dsh ≥0.1.5 的 @deepseek-ai/dsh-http-proxy 会在加载任何
 	// 插件前从启动环境解析代理策略（小写优先、大写兜底，ALL_PROXY 兜底两种 scheme）并安装

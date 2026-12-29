@@ -104,6 +104,28 @@ export interface NodeInstallJob {
   seq?: number
 }
 
+export interface OptionalToolStatus {
+  tool: string
+  supported: boolean
+  required: boolean
+  installed: boolean
+  version: string
+  sizeBytes?: number
+  latest?: string
+  updateAvailable: boolean
+  checkError?: string
+  job?: NodeInstallJob
+}
+
+export interface ToolAuthStatus {
+  tool: string
+  installed: boolean
+  loggedIn: boolean
+  host?: string
+  account?: string
+  error?: string
+}
+
 export interface NodeRuntimeStatus {
   supported: boolean
   required: boolean
@@ -545,6 +567,42 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ version })
     }),
+  // 可选托管运行时（gh / glab / python）：状态 / 检查更新 / 安装 / 更新 / 取消 / 卸载
+  runtimeTools: () => request<{ ok: boolean; tools: OptionalToolStatus[] }>('/api/runtime/tools'),
+  runtimeToolsAuth: () =>
+    request<{ ok: boolean; auth: ToolAuthStatus[] }>('/api/runtime/tools/auth'),
+  loginRuntimeTool: (tool: string, token: string, hostname?: string) =>
+    request<{ ok: boolean; auth: ToolAuthStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/login`,
+      { method: 'POST', body: JSON.stringify({ token, hostname: hostname || '' }) }
+    ),
+  logoutRuntimeTool: (tool: string, hostname?: string) =>
+    request<{ ok: boolean; auth: ToolAuthStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/logout`,
+      { method: 'POST', body: JSON.stringify({ hostname: hostname || '' }) }
+    ),
+  checkRuntimeTools: () =>
+    request<{ ok: boolean; tools: OptionalToolStatus[] }>('/api/runtime/tools/check', { method: 'POST' }),
+  installRuntimeTool: (tool: string) =>
+    request<{ ok: boolean; started: boolean; tool: OptionalToolStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/install`,
+      { method: 'POST' }
+    ),
+  updateRuntimeTool: (tool: string) =>
+    request<{ ok: boolean; started: boolean; tool: OptionalToolStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/update`,
+      { method: 'POST' }
+    ),
+  cancelRuntimeTool: (tool: string) =>
+    request<{ ok: boolean; cancelled: boolean; tool: OptionalToolStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/cancel`,
+      { method: 'POST' }
+    ),
+  deleteRuntimeTool: (tool: string) =>
+    request<{ ok: boolean; deleted: string; tool: OptionalToolStatus }>(
+      `/api/runtime/tools/${encodeURIComponent(tool)}/delete`,
+      { method: 'POST' }
+    ),
   saveDshEnv: (variables: DshEnvVar[]) =>
     request<{ ok: boolean; path: string; variables: DshEnvVar[] }>('/api/dsh-env', {
       method: 'POST',

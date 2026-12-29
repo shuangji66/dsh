@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, onActivated, onDeactivated, ref, watch, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -19,6 +20,8 @@ import { icons } from '@/utils/icons'
 import { copyText } from '@/utils/clipboard'
 
 defineOptions({ name: 'TerminalView' })
+const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
 const toast = useToastStore()
 const { isDark } = useTheme() // 终端配色跟随控制台浅色/深色切换
@@ -111,6 +114,12 @@ let resizeTimeout: number | null = null
 let fitRetryTimer: number | null = null
 let onPasteEvent: ((ev: ClipboardEvent) => void) | null = null
 let toastTimer: number | null = null
+
+// 运行时页跳转终端登录时带 ?cmd=<命令>：等连接就绪（新会话 id / 挂载 ready）后
+// 自动写入一次并回车，然后清掉 query，避免刷新或再次激活时重复执行。
+let pendingAutoCmd = ''
+let terminalReady = false
+let lastAutoCmdQuery = ''
 
 // 修饰键
 const ctrlPressed = ref(false)
@@ -483,6 +492,7 @@ onMounted(() => {
 
   // 先恢复会话（若有未退出的活动会话则以 ?id= 挂载回放历史），再建立 WebSocket
   restoreSession().then(() => connect())
+  captureAutoCmd()
 
   term.onData((data) => {
     if (!sock || sock.readyState !== WebSocket.OPEN) return
@@ -520,6 +530,34 @@ onMounted(() => {
   })
 })
 
+// 自动执行从运行时页带来的登录命令（仅一次）。
+function flushAutoCmd() {
+  if (!pendingAutoCmd || !terminalReady) return
+  if (!sock || sock.readyState !== WebSocket.OPEN) return
+  const cmd = pendingAutoCmd
+  pendingAutoCmd = ''
+  sock.send(cmd.replace(/\r?\n/g, '\r') + '\r')
+  scrollToBottom()
+  term?.focus()
+}
+
+// 读取 URL 上的 ?cmd=（运行时页跳转登录时附带）并立刻清掉 query。
+// lastAutoCmdQuery 防止首次挂载时 onMounted / onActivated 在同一拍里重复抓取。
+function captureAutoCmd() {
+  const raw = route.query.cmd
+  if (typeof raw !== 'string' || !raw.trim()) return
+  if (raw === lastAutoCmdQuery) return
+  lastAutoCmdQuery = raw
+  pendingAutoCmd = raw.trim()
+  router
+    .replace({ path: '/', query: { view: 'terminal' } })
+    .catch(() => {})
+    .finally(() => {
+      lastAutoCmdQuery = ''
+    })
+  flushAutoCmd()
+}
+
 // 处理来自后端的数据：剥离会话控制帧（\x1b]id;、\x1b]ready\x07、\x1b]exit\x07、
 // \x1b]detached\x07），其余内容写入终端。
 function handleData(raw: string) {
@@ -528,10 +566,14 @@ function handleData(raw: string) {
   // eslint-disable-next-line no-control-regex -- OSC 控制帧本身含 ESC/BEL
   rest = rest.replace(/\x1b\]id;([0-9a-f]+)\x07/g, (_, id: string) => {
     sessionId.value = id
+    terminalReady = true
     return ''
   })
   // eslint-disable-next-line no-control-regex -- OSC 控制帧本身含 ESC/BEL
-  rest = rest.replace(/\x1b\]ready\x07/g, () => '')
+  rest = rest.replace(/\x1b\]ready\x07/g, () => {
+    terminalReady = true
+    return ''
+  })
   // 被其他设备接管：用常量做纯字符串匹配（帧本身含 ESC/]，不必拼正则）
   if (rest.includes(DETACHED_PAYLOAD)) {
     rest = rest.split(DETACHED_PAYLOAD).join('')
@@ -549,6 +591,7 @@ function handleData(raw: string) {
     term?.write(rest)
     scrollToBottom()
   }
+  flushAutoCmd()
 }
 
 // ---------- 被其他设备接管（单挂载点） ----------
@@ -568,6 +611,7 @@ function markDetached() {
 function connect() {
   if (!el.value) return
   disconnect()
+  terminalReady = false
   // 重新建立连接即视为重新参与（可能是一次显式夺回）
   detached = false
   sock = new WebSocket(wsUrl())
@@ -609,6 +653,7 @@ function connect() {
 }
 
 function disconnect() {
+  terminalReady = false
   if (heartbeatTimer !== null) {
     clearInterval(heartbeatTimer)
     heartbeatTimer = null
@@ -646,6 +691,7 @@ watch(
 
 // 页面切换回来时（KeepAlive 激活）：重新适配尺寸、滚动到底部
 onActivated(() => {
+  captureAutoCmd()
   nextTick(() => {
     requestAnimationFrame(fitAndResize)
     scrollToBottom()
@@ -654,6 +700,8 @@ onActivated(() => {
 
 // 页面切走时：释放长按粘贴等临时资源
 onDeactivated(() => {
+  // 离开终端页时丢弃尚未执行的自动命令：避免下次回来时意外执行上一次的登录命令。
+  pendingAutoCmd = ''
   if (fitRetryTimer) {
     clearTimeout(fitRetryTimer)
     fitRetryTimer = null

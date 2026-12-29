@@ -1,15 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api, type NodeRuntimeStatus } from '@/serverapi'
+import { api, type NodeRuntimeStatus, type OptionalToolStatus, type ToolAuthStatus } from '@/serverapi'
 import { useToastStore } from '@/stores/toast'
 import { uiErrText, useI18n } from '@/composables/useI18n'
 
 // 运行时页的状态（托管 Node.js）。页面与 App.vue 的「未安装提醒」共用这一份。
 export const useRuntimeStore = defineStore('runtime', () => {
   const node = ref<NodeRuntimeStatus | null>(null)
+  const tools = ref<OptionalToolStatus[]>([])
+  const auth = ref<Record<string, ToolAuthStatus>>({})
   const loading = ref(false)
   const checking = ref(false)
   const busy = ref(false)
+  const toolsBusy = ref<string | null>(null)
   const loaded = ref(false)
   const toast = useToastStore()
   const { t } = useI18n()
@@ -99,5 +102,140 @@ export const useRuntimeStore = defineStore('runtime', () => {
     }
   }
 
-  return { node, loading, checking, busy, loaded, load, check, install, update, cancel, removeVersion }
+  // --- 可选托管运行时（gh / glab / python） ---
+  function patchTool(t: OptionalToolStatus) {
+    const i = tools.value.findIndex((x) => x.tool === t.tool)
+    if (i >= 0) tools.value[i] = t
+    else tools.value.push(t)
+  }
+
+  async function loadTools(showError = false): Promise<boolean> {
+    try {
+      const r = await api.runtimeTools()
+      tools.value = r.tools
+      return true
+    } catch (e) {
+      if (showError) toast.show(uiErrText(e, t('runtime_load_failed')), 'error')
+      return false
+    }
+  }
+
+  async function loadAuth(): Promise<boolean> {
+    try {
+      const r = await api.runtimeToolsAuth()
+      const next: Record<string, ToolAuthStatus> = {}
+      for (const a of r.auth) next[a.tool] = a
+      auth.value = next
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // Token 登录 / 退出登录：成功后立刻更新卡片上的登录态，失败把错误抛给调用方
+  // （弹窗要内联显示失败原因，不能只弹一条 toast 就把弹窗关掉）。
+  async function loginWithToken(tool: string, token: string, hostname = ''): Promise<ToolAuthStatus> {
+    const r = await api.loginRuntimeTool(tool, token, hostname)
+    auth.value = { ...auth.value, [r.auth.tool]: r.auth }
+    return r.auth
+  }
+
+  async function logoutTool(tool: string, hostname = ''): Promise<ToolAuthStatus> {
+    const r = await api.logoutRuntimeTool(tool, hostname)
+    auth.value = { ...auth.value, [r.auth.tool]: r.auth }
+    return r.auth
+  }
+
+  async function checkTools(silent = false): Promise<boolean> {
+    try {
+      const r = await api.checkRuntimeTools()
+      tools.value = r.tools
+      return true
+    } catch (e) {
+      if (!silent) toast.show(uiErrText(e, t('runtime_check_failed')), 'error')
+      return false
+    }
+  }
+
+  async function installTool(tool: string): Promise<boolean> {
+    toolsBusy.value = tool
+    try {
+      const r = await api.installRuntimeTool(tool)
+      patchTool(r.tool)
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      toolsBusy.value = null
+    }
+  }
+
+  async function updateTool(tool: string): Promise<boolean> {
+    toolsBusy.value = tool
+    try {
+      const r = await api.updateRuntimeTool(tool)
+      patchTool(r.tool)
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      toolsBusy.value = null
+    }
+  }
+
+  async function cancelTool(tool: string): Promise<boolean> {
+    toolsBusy.value = tool
+    try {
+      const r = await api.cancelRuntimeTool(tool)
+      patchTool(r.tool)
+      return r.cancelled
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      toolsBusy.value = null
+    }
+  }
+
+  async function deleteTool(tool: string): Promise<boolean> {
+    toolsBusy.value = tool
+    try {
+      const r = await api.deleteRuntimeTool(tool)
+      patchTool(r.tool)
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('runtime_delete_failed')), 'error')
+      return false
+    } finally {
+      toolsBusy.value = null
+    }
+  }
+
+  return {
+    node,
+    tools,
+    auth,
+    loading,
+    checking,
+    busy,
+    toolsBusy,
+    loaded,
+    load,
+    check,
+    install,
+    update,
+    cancel,
+    removeVersion,
+    loadTools,
+    loadAuth,
+    loginWithToken,
+    logoutTool,
+    checkTools,
+    installTool,
+    updateTool,
+    cancelTool,
+    deleteTool
+  }
 })

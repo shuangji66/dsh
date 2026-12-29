@@ -262,6 +262,8 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `<数据目录>/runtime/node/<版本>/` | 托管 Node.js 运行时（26.x 官方 tarball，含自带 npm；控制台运行 dsh、安装版本、执行插件命令都只用它，不回退系统 PATH） |
 | `<数据目录>/runtime/pnpm/<pnpm版本>/` | 随 Node.js 一起安装的 pnpm（插件安装 / node-pty 校正使用） |
 | `<数据目录>/runtime/bin/pnpm` | pnpm 稳定软链（前置进 dsh 与终端 PATH） |
+| `<数据目录>/runtime/gh/bin/gh`、`glab/bin/glab` | 可选托管 CLI（GitHub CLI / GitLab CLI）；登录配置分别隔离在 `<数据目录>/runtime/{gh,glab}/config`（`GH_CONFIG_DIR` / `GLAB_CONFIG_DIR`），卸载保留登录态 |
+| `<数据目录>/runtime/python/versions/<版本>/`、`current` | 可选托管 Python（3.14.x，含 pip，来自 npmmirror python-build-standalone）；`current` 是指向生效版本的稳定软链 |
 
 **例外**：`PNPM_HOME` 仍由环境变量单独指定（dsh 进程与终端都按它设置环境变量）。
 

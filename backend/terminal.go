@@ -407,6 +407,10 @@ func terminalEnv(renv *RuntimeEnv, home string) []string {
 	if renv.PnpmHome != "" {
 		set("PNPM_HOME=" + renv.PnpmHome)
 	}
+	if renv != nil {
+		set("GH_CONFIG_DIR=" + toolConfigDirFor(renv, toolGH))
+		set("GLAB_CONFIG_DIR=" + toolConfigDirFor(renv, toolGlab))
+	}
 	return env
 }
 

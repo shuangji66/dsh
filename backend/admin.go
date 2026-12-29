@@ -49,6 +49,9 @@ type AdminMux struct {
 	// 允许为 nil（部分单测直接构造 &AdminMux{...}），由 nodeRuntime() 懒初始化。
 	nodeRTMu sync.Mutex
 	nodeRT   *NodeRuntimeManager
+	// toolsRT 管理可选托管运行时（gh / glab / python）。
+	toolsRTMu sync.Mutex
+	toolsRT   *OptionalRuntimeManager
 }
 
 // newAdminMux wires the admin SPA mux onto the unix socket. crypt 可以为 nil，
@@ -67,6 +70,7 @@ func newAdminMux(renv *RuntimeEnv, dsh *DshManager, auth *Auth, upd *UpdateManag
 		boot:     boot,
 		crypt:    crypt,
 		nodeRT:   newNodeRuntimeManager(renv),
+		toolsRT:  newOptionalRuntimeManager(renv),
 	}
 	// 控制台入口下的 dsh 反代：路径 = 控制台 baseurl + "/dsh"（例如
 	// /app/Harness/dsh）。它由 trim_http_cgi 按控制台 entry 鉴权后转发到 app.sock，
@@ -91,6 +95,16 @@ func (m *AdminMux) nodeRuntime() *NodeRuntimeManager {
 		m.nodeRT = newNodeRuntimeManager(m.renv)
 	}
 	return m.nodeRT
+}
+
+// optionalRuntime 返回可选托管运行时管理器（懒初始化，兼容直接构造的测试实例）。
+func (m *AdminMux) optionalRuntime() *OptionalRuntimeManager {
+	m.toolsRTMu.Lock()
+	defer m.toolsRTMu.Unlock()
+	if m.toolsRT == nil {
+		m.toolsRT = newOptionalRuntimeManager(m.renv)
+	}
+	return m.toolsRT
 }
 
 // writeJSON writes an indented JSON response.
@@ -1339,6 +1353,15 @@ func (m *AdminMux) buildHandler() http.Handler {
 			m.handleNodeRuntimeCancel(w, r)
 		case p == "/api/runtime/node/delete" && r.Method == http.MethodPost:
 			m.handleNodeRuntimeDelete(w, r)
+		// 可选托管运行时（gh / glab / python）
+		case p == "/api/runtime/tools" && r.Method == http.MethodGet:
+			m.handleRuntimeToolsStatus(w, r)
+		case p == "/api/runtime/tools/auth" && r.Method == http.MethodGet:
+			m.handleRuntimeToolsAuth(w, r)
+		case p == "/api/runtime/tools/check" && r.Method == http.MethodPost:
+			m.handleRuntimeToolsCheck(w, r)
+		case strings.HasPrefix(p, "/api/runtime/tools/") && r.Method == http.MethodPost:
+			m.handleRuntimeToolAction(w, r, p)
 		case p == "/api/dsh/start" && r.Method == http.MethodPost:
 			m.handleDshStart(w, r)
 		case p == "/api/dsh/stop" && r.Method == http.MethodPost:

@@ -30,7 +30,8 @@ import { icons } from '@/utils/icons'
 //    · node 堆内存上限（dshMemLimit）—— 保存后落盘；重启 dsh 生效
 //    · 自定义环境变量开关（dshEnvEnabled）—— 保存后落盘；重启 dsh 生效
 //      （变量表本身由弹窗单独加密落盘，见 DshEnvDialog；开关只决定要不要注入）
-//    · 访问密码（password）—— 保存后落盘；下次登录校验用新密码
+//    · 访问密码（password）—— 保存后落盘；输入框是「只写」的（后端不回传明文），
+//      留空 = 不改旧密码，勾选「清除密码」才会把口令清掉
 //    · 登录有效期（authTTLHours）—— 保存后落盘；立即影响后续签发/校验
 //    这一类统一走 onPendingChange()：改动后在标题栏显示「未保存」，并弹一次「保存后生效」。
 //
@@ -38,7 +39,7 @@ import { icons } from '@/utils/icons'
 // 因此任何一次保存成功都要清掉「未保存」状态（见下面 watch store.savedSeq）。
 
 const store = useSettingsStore()
-const { config, runtime, locked, loading, memLimitLevel } = storeToRefs(store)
+const { config, runtime, locked, loading, memLimitLevel, hasPassword, clearPassword } = storeToRefs(store)
 const toast = useToastStore()
 const { t } = useI18n()
 const { themeMode, setTheme } = useTheme()
@@ -121,7 +122,9 @@ const PORT_MAX = 65535
 // 保存前校验：仅当开启登录鉴权且填写了密码时，才要求满足强度要求（≥8位，含字母、数字、标点）；
 // 关闭鉴权时不校验，与后端 handleSaveSettings 保持一致
 function submit() {
-  const pwd = config.value.password
+  // 只有填了新密码才校验强度：留空 = 不改（后端 handleSaveSettings 同口径）；
+  // 勾选「清除密码」时 password 会被清空，同样不需要校验。
+  const pwd = clearPassword.value ? '' : config.value.password
   if (config.value.authEnabled && pwd) {
     const err = validatePassword(pwd)
     if (err) {
@@ -222,17 +225,27 @@ const memLimit = computed<number | string>({
 
 // 鉴权登录开关：即时保存。开启前先做前端密码强度校验（i18n 提示，失败回滚开关）；
 // 关闭鉴权时不校验密码，允许直接关闭。
+// 即时保存不能把「清除密码」勾选项一起带下去：那只是为「保存配置」准备的显式动作，
+// 用户切个开关不该顺手把口令清掉（store.save 只在 clearPassword 为真时清，这里先
+// 把它记下、关掉，保存后按原值恢复）。
 async function onAuthToggle() {
+  const wasClearing = clearPassword.value
+  clearPassword.value = false
   const pwd = config.value.password
   if (config.value.authEnabled && pwd) {
     const err = validatePassword(pwd)
     if (err) {
       config.value.authEnabled = false // 回滚开关，避免 UI 与后端状态不一致
+      clearPassword.value = wasClearing
       toast.show(err, 'error')
       return
     }
   }
-  if (!(await store.save(false))) return
+  if (!(await store.save(false))) {
+    clearPassword.value = wasClearing
+    return
+  }
+  clearPassword.value = wasClearing
   toast.show(t('settings_toggle_saved'), 'success')
 }
 </script>
@@ -387,9 +400,10 @@ async function onAuthToggle() {
             <input
               :type="showPassword ? 'text' : 'password'"
               v-model="config.password"
-              :placeholder="t('settings_password_placeholder')"
+              :placeholder="hasPassword ? t('settings_password_set_placeholder') : t('settings_password_placeholder')"
               autocomplete="new-password"
               class="g-input pr-10"
+              :disabled="clearPassword"
               @change="onPendingChange"
             />
             <button
@@ -402,6 +416,11 @@ async function onAuthToggle() {
               <svg v-else xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
+          <label v-if="hasPassword" class="flex items-center gap-1.5 mt-1.5 text-xs text-ink-soft dark:text-[#A6A6AD] select-none">
+            <input v-model="clearPassword" type="checkbox" @change="onPendingChange" />
+            {{ t('settings_password_clear') }}
+          </label>
+          <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5 leading-relaxed">{{ t('settings_password_keep_hint') }}</p>
         </div>
 
         <!-- 登录有效期（小时，单位已在标签里说明，输入框内不再重复） -->

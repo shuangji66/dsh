@@ -499,12 +499,50 @@ const (
 
 type customRuntimeCopyBudget struct {
 	bytes int64
+	// root 是 staging 目录的真实路径（检查符号链接目标是否仍在其中）。
+	root string
+}
+
+// checkStagingSymlinkTarget 确认 linkPath 处的符号链接 target 仍落在 staging 根内。
+//
+// 相对目标按链接所在目录解析，绝对目标原样解析；两者都要求最终真实路径在 root 里。
+// 悬空链接（目标不存在）按字面路径判断：不允许指向 root 之外。
+func checkStagingSymlinkTarget(root, linkPath, target string) error {
+	if root == "" {
+		return nil
+	}
+	abs := target
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(filepath.Dir(linkPath), target)
+	}
+	abs = filepath.Clean(abs)
+	// 先按字面判，再用 EvalSymlinks（若存在）判一次：root 本身可能已解析过符号链接。
+	rel, err := filepath.Rel(root, abs)
+	if err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))) {
+		return nil
+	}
+	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
+		if rel, rerr := filepath.Rel(root, resolved); rerr == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: symlink %s points outside staging_dir (%s)", errCustomRuntimeBadRequest, filepath.Base(linkPath), target)
 }
 
 func copyTree(src, dst string) error {
-	return copyTreeBudget(src, dst, 0, &customRuntimeCopyBudget{})
+	root, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		root = filepath.Clean(src)
+	}
+	return copyTreeBudget(src, dst, 0, &customRuntimeCopyBudget{root: root})
 }
 
+// copyTreeBudget 把 staging 目录整棵复制进版本目录。
+//
+// 符号链接按原目标重建（Python venv 的 bin 链接、npm 的 .bin 软链都要靠它保留），
+// 但目标必须仍落在 staging 目录内：模型给的 staging 目录里若藏着指向 /etc 或宿主
+// 其它可写路径的软链，注册后它就会被原样搬进数据目录，而 runtime 目录在 PATH 里。
+// 拒绝时按 bad request 报（注册失败，不产生任何副作用）。
 func copyTreeBudget(src, dst string, depth int, budget *customRuntimeCopyBudget) error {
 	if depth > customRuntimeMaxCopyDepth {
 		return fmt.Errorf("staging directory is nested too deeply (over %d levels)", customRuntimeMaxCopyDepth)
@@ -527,6 +565,9 @@ func copyTreeBudget(src, dst string, depth int, budget *customRuntimeCopyBudget)
 		case e.Type()&fs.ModeSymlink != 0:
 			target, err := os.Readlink(sp)
 			if err != nil {
+				return err
+			}
+			if err := checkStagingSymlinkTarget(budget.root, sp, target); err != nil {
 				return err
 			}
 			if err := os.Symlink(target, dp); err != nil {

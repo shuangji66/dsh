@@ -85,11 +85,11 @@ func TestSemverSatisfiesMatchesNodeSemver(t *testing.T) {
 func TestSemverInstalledPluginRangesAreCompatible(t *testing.T) {
 	const runtime = "0.2.1-rc.2"
 	ranges := []string{
-		">=0.2.1-rc.2",              // @linxin666/dsh-client-ui-skill-explorer peerDeps
-		"^0.2.1-rc.1",               // dsh-better-sidebar peers
-		">=0.1.6-alpha.2",           // dsh-ide-git engines.dsh
+		">=0.2.1-rc.2",               // @linxin666/dsh-client-ui-skill-explorer peerDeps
+		"^0.2.1-rc.1",                // dsh-better-sidebar peers
+		">=0.1.6-alpha.2",            // dsh-ide-git engines.dsh
 		"^0.1.7-rc.1 || ^0.2.0-rc.1", // dsh-free-search peers
-		"^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0", // dsh-web-mobile peers
+		"^0.1.0-rc.6 || >=0.1.1-rc.0 <0.2.0 || >=0.1.2-a <0.2.0 || >=0.2.0-rc.1 <0.3.0-0",              // dsh-web-mobile peers
 		"^0.1.0-rc.7 || ^0.1.1-rc.2 || ^0.1.2-alpha.2 || ^0.2.0-rc.1 || ^0.2.1-alpha.3 || ^0.2.1-rc.1", // dshmarket peers
 		">=0.2.0-0 <0.3.0-0", // 空格 = AND（dsh-web-mobile 的另一种写法）
 	}

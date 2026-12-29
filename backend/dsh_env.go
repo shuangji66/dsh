@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -109,6 +110,10 @@ var dshEnvReservedPrefixes = []string{
 	// 可能出现的同族名字）。AGENTS.md 一直写着「DSH_SUBPROCESS_*」，代码此前是逐条挡的。
 	"DSH_SUBPROCESS_",
 }
+
+// dshEnvMu 串行化 dsh-env.json 的「读 → 改 → 写」：两个并发保存都会读旧表再整表
+// 覆盖（后写者赢）。与 quickCmdsMu 同一个坑，同一个解法；**不许重入**。
+var dshEnvMu sync.Mutex
 
 // dshEnvPath resolves the persistence file path: 已解析的运行时路径优先，
 // 否则退回统一数据目录下的 dsh-env.json（与 quickCmdsPath 同一套兜底写法）。
@@ -220,6 +225,8 @@ func loadDshEnv(path string, crypt *cryptor) ([]DshEnvVar, error) {
 }
 
 // saveDshEnv 加密整张表并原子落盘。空表直接删除文件（没有变量就不该留下旧密文）。
+//
+// 整表提交由调用方在 dshEnvMu 下串行（见 handleSaveDshEnv）；这里不再加锁。
 func saveDshEnv(path string, crypt *cryptor, vars []DshEnvVar) error {
 	if len(vars) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -371,9 +378,12 @@ func (m *AdminMux) handleSaveDshEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := dshEnvPath(m.renv)
-	if err := saveDshEnv(path, m.crypt, vars); err != nil {
+	dshEnvMu.Lock()
+	saveErr := saveDshEnv(path, m.crypt, vars)
+	dshEnvMu.Unlock()
+	if saveErr != nil {
 		writeErrU(w, http.StatusInternalServerError, "err_dsh_env_save_failed",
-			"保存自定义环境变量失败：%s", "detail", err.Error())
+			"保存自定义环境变量失败：%s", "detail", saveErr.Error())
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "path": path, "variables": vars})

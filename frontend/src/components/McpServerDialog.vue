@@ -117,6 +117,16 @@ function removeRow(rows: KVRow[], index: number) {
   rows.splice(index, 1)
 }
 
+// 切换「密钥」勾选：取消勾选时丢掉旧引用（后端按明文行处理，旧 ref 已不适用）；
+// 勾上时也不沿用旧 ref —— 让后端按「新密钥」重新生成引用名。
+function toggleSecret(row: KVRow, on: boolean) {
+  row.secret = on
+  if (!on) {
+    row.ref = undefined
+    row.configured = false
+  }
+}
+
 function collectRows(rows: KVRow[]): McpKVInput[] | null {
   const out: McpKVInput[] = []
   for (const row of rows) {
@@ -125,6 +135,12 @@ function collectRows(rows: KVRow[]): McpKVInput[] | null {
       if (row.value.trim() === '' && !row.secret && !row.ref) continue
       localError.value = t('err_mcp_field_missing')
       return null
+    }
+    // 取消勾选 secret 时不要把旧 ref 带过去：后端按「明文行」处理（secret=false 的行
+    // 直接写 value），带 ref 只会让它们错位；同时把旧 ref 丢掉，下次再勾选会重新生成。
+    if (!row.secret) {
+      row.ref = undefined
+      row.configured = false
     }
     out.push({
       key,
@@ -285,7 +301,12 @@ function submit() {
                       :placeholder="row.secret && row.ref && row.configured ? t('mcp_secret_keep') : t('mcp_value')"
                     />
                     <label class="flex items-center gap-1 text-xs text-ink-soft dark:text-[#A6A6AD] select-none">
-                      <input v-model="row.secret" type="checkbox" :disabled="props.busy" />
+                      <input
+                        :checked="row.secret"
+                        type="checkbox"
+                        :disabled="props.busy"
+                        @change="toggleSecret(row, ($event.target as HTMLInputElement).checked)"
+                      />
                       {{ t('mcp_secret') }}
                     </label>
                     <button
@@ -346,7 +367,12 @@ function submit() {
                       :placeholder="row.secret && row.ref && row.configured ? t('mcp_secret_keep') : t('mcp_value')"
                     />
                     <label class="flex items-center gap-1 text-xs text-ink-soft dark:text-[#A6A6AD] select-none">
-                      <input v-model="row.secret" type="checkbox" :disabled="props.busy" />
+                      <input
+                        :checked="row.secret"
+                        type="checkbox"
+                        :disabled="props.busy"
+                        @change="toggleSecret(row, ($event.target as HTMLInputElement).checked)"
+                      />
                       {{ t('mcp_secret') }}
                     </label>
                     <button

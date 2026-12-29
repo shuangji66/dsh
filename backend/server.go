@@ -1409,7 +1409,7 @@ func (m *ServerManager) Switch(version string) error {
 	prev := strings.TrimSpace(cfg.DshVersion)
 	cfg.DshVersion = version
 	if err := SaveConfig(m.renv, &cfg, false); err != nil {
-		return fmt.Errorf("保存 dsh 版本配置失败: %w", err)
+		return uiErr("err_version_config_save_failed", "保存 dsh 版本配置失败: %s", "detail", err.Error())
 	}
 	// 终端里的 dsh 走稳定入口（${数据目录}/server/.bin/dsh）：切换后立刻改指向。
 	// 已经开着的终端会话不会重算 PATH，只有链接变了它们才会用上新版本。

@@ -145,7 +145,7 @@ type installPluginReq struct {
 // handleInstallPlugin 校验安装规格并把它交给后台任务执行。
 func (m *AdminMux) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	var body installPluginReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		// 请求本身不合法，不是「没填规格」：给通用的格式错误文案（带诊断原文），
 		// 别让用户对着「请输入要安装的插件」猜为什么。
 		writeErrU(w, http.StatusBadRequest, "err_bad_request", "请求格式错误: %s", "detail", err.Error())

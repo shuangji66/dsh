@@ -20,9 +20,9 @@ import (
 // 所以这里必须用带缓冲的假连接而不是 Pipe。
 type fakeConn struct {
 	net.Conn // 嵌 nil 接口：只实现被调用到的方法（Write / Close / SetWriteDeadline）
-	mu      sync.Mutex
-	buf     bytes.Buffer
-	closed  bool
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	closed   bool
 }
 
 func (f *fakeConn) Write(p []byte) (int, error) {

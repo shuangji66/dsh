@@ -1389,6 +1389,10 @@ func (m *OptionalRuntimeManager) installPython(ctx context.Context, version, act
 	return nil
 }
 
+// toolMaxArchiveBytes 是可选运行时下载的体积上限（gh/glab 约 10~20MB，Python
+// build-standalone 约 30~60MB 压缩包）。没有上限会被一个被挟持的镜像响应撑爆磁盘。
+const toolMaxArchiveBytes int64 = 1 << 30 // 1 GiB
+
 // downloadVerified 下载归档到 dst、流式更新进度并校验 SHA-256。
 func (m *OptionalRuntimeManager) downloadVerified(ctx context.Context, tool, url, version, dst, wantSum string) error {
 	name := toolDisplayName(tool)
@@ -1405,6 +1409,9 @@ func (m *OptionalRuntimeManager) downloadVerified(ctx context.Context, tool, url
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return uiErr("err_tool_download_failed", "Failed to download %s %s: %s", "tool", name, "version", version, "detail", fmt.Sprintf("HTTP %d", resp.StatusCode))
+	}
+	if resp.ContentLength > toolMaxArchiveBytes {
+		return uiErr("err_tool_download_failed", "Failed to download %s %s: %s", "tool", name, "version", version, "detail", "archive too large")
 	}
 	f, err := os.Create(dst)
 	if err != nil {
@@ -1424,6 +1431,9 @@ func (m *OptionalRuntimeManager) downloadVerified(ctx context.Context, tool, url
 		}
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
+			if written+int64(n) > toolMaxArchiveBytes {
+				return uiErr("err_tool_download_failed", "Failed to download %s %s: %s", "tool", name, "version", version, "detail", "archive too large")
+			}
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				return uiErr("err_tool_download_failed", "Failed to download %s %s: %s", "tool", name, "version", version, "detail", werr.Error())
 			}

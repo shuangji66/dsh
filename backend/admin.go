@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -452,10 +451,15 @@ func (m *AdminMux) fnosEntryURL(r *http.Request) string {
 // --- Settings API ---
 func (m *AdminMux) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	cfg := GetConfig()
+	hasPassword := cfg.Password != ""
+	// 永远不下发明文密码：任何已登录会话（含网关线、访客列表里的每个会话）都不该
+	// 能在 devtools 里读到口令原文。前端只拿 hasPassword 决定输入框的占位提示。
+	cfg.Password = ""
 	locked := m.dsh.Running()
 	writeJSON(w, map[string]interface{}{
-		"config": cfg,
-		"locked": locked,
+		"config":      cfg,
+		"hasPassword": hasPassword,
+		"locked":      locked,
 		"runtime": map[string]interface{}{
 			"configFile":   m.renv.ConfigFile,
 			"adminSock":    m.renv.AdminSock,
@@ -484,13 +488,27 @@ func (m *AdminMux) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 
 type saveSettingsReq struct {
 	Config *AppConfig `json:"config"`
+	// ClearPassword 是「显式清除访问密码」的唯一途径：空 password 本身按「未修改」
+	// 处理（见 handleSaveSettings），这样清空输入框或旧前端不带该字段都不会把已经
+	// 设置好的口令抹掉。
+	ClearPassword bool `json:"clearPassword"`
 }
 
 func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var req saveSettingsReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Config == nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Config == nil {
 		writeErrU(w, http.StatusBadRequest, "err_config_format", "配置格式错误")
 		return
+	}
+	// 密码处理（dangerous data-loss 场景，必须分清「没改」与「清空」）：
+	//   - password 为空串 = 未修改（旧前端、清空输入框、只改别的开关都走这一支），
+	//     沿用已保存的口令 —— 绝不能因为一次无关的保存把鉴权抹成「无密码」；
+	//   - clearPassword=true = 用户显式要求清除口令（设置页的「清除密码」勾选项）；
+	//   - 非空 = 新口令（下面校验强度）。
+	if req.ClearPassword {
+		req.Config.Password = ""
+	} else if req.Config.Password == "" {
+		req.Config.Password = GetConfig().Password
 	}
 	// 保存前校验密码强度：仅当开启登录鉴权时校验（≥8位，含字母、数字、标点）；
 	// 关闭鉴权时不校验，允许保留任意历史密码，避免切换开关被旧密码拦截。
@@ -592,7 +610,7 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	// 反代端口变动需要即时重绑监听（反代是本进程自己的监听，不像 dsh 端口那样必须
 	// 停 dsh 才能改）。绑定失败直接拒绝保存，此时配置与旧监听都保持原样。
 	if err := m.rebindProxyPort(req.Config.ProxyPort); err != nil {
-		writeErr(w, err.Error(), http.StatusBadRequest)
+		writeErrFrom(w, err, http.StatusBadRequest)
 		return
 	}
 	if err := SaveConfig(m.renv, req.Config, locked); err != nil {
@@ -608,7 +626,11 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	if req.Config.NpmRegistry != prevNpmRegistry && m.update != nil && m.update.server != nil {
 		go m.update.checkOnce()
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "locked": locked, "config": GetConfig()})
+	// 响应里同样不带明文密码（与 GET 同一口径）：返回 hasPassword 让前端刷新占位提示。
+	saved := GetConfig()
+	hasPassword := saved.Password != ""
+	saved.Password = ""
+	writeJSON(w, map[string]interface{}{"ok": true, "locked": locked, "config": saved, "hasPassword": hasPassword})
 }
 
 // rebindProxyPort 把反代的 TCP 监听（根挂载）切换到 port。
@@ -626,7 +648,8 @@ func (m *AdminMux) rebindProxyPort(port int) error {
 		return nil
 	}
 	if err := startProxy(port, m.auth, m.dsh, m.boot, m); err != nil {
-		return fmt.Errorf("反代端口 %d 监听失败: %v", port, err)
+		// 失败原因拼进 detail（界面由 code 翻译），日志里只出现英文消息本身。
+		return uiErr("err_proxy_port_bind_failed", "反代端口 %d 监听失败: %s", "port", strconv.Itoa(port), "detail", err.Error())
 	}
 	logInfo("[proxy] reverse proxy port switched %d -> %d", old, port)
 	return nil
@@ -652,13 +675,16 @@ func (m *AdminMux) handleGetLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDownloadLog 以附件形式下发日志原文件，供前端“导出”按钮下载。
+//
+// 流式输出（http.ServeContent）而不是 os.ReadFile：日志文件不滚动，长跑设备上可能
+// 到几千 MB 级，整份读进内存会在请求路径上直接占内存（还要再拷一遍计算长度）。
 func (m *AdminMux) handleDownloadLog(w http.ResponseWriter, r *http.Request) {
 	path := m.renv.LogFile
 	if path == "" {
 		writeErrU(w, http.StatusNotFound, "err_log_not_configured", "日志文件未配置")
 		return
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			writeErrU(w, http.StatusNotFound, "err_log_missing", "日志文件不存在")
@@ -667,11 +693,17 @@ func (m *AdminMux) handleDownloadLog(w http.ResponseWriter, r *http.Request) {
 		writeErrU(w, http.StatusInternalServerError, "err_log_read_failed", "读取日志失败: %s", "detail", err.Error())
 		return
 	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		writeErrU(w, http.StatusInternalServerError, "err_log_read_failed", "读取日志失败: %s", "detail", err.Error())
+		return
+	}
 	fname := filepath.Base(path)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+fname+`"`)
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Write(data)
+	// ServeContent 负责 Content-Length 分段读取与 Range 支持；传 nil 修改时间（不依赖 mtime）。
+	http.ServeContent(w, r, fname, info.ModTime(), f)
 }
 
 // checkAgentsBusy 及 /api/dsh/agents-busy 接口已废弃并移除：
@@ -707,7 +739,9 @@ func (m *AdminMux) handleDshStart(w http.ResponseWriter, r *http.Request) {
 		go m.update.ensureNodePtyAfterBoot()
 	}
 	// dsh 起来了才查得到插件：让市场版本从「—」变成实际值（见 RefreshMarketAfterDshStart）。
-	m.update.RefreshMarketAfterDshStart()
+	if m.update != nil {
+		m.update.RefreshMarketAfterDshStart()
+	}
 	writeJSON(w, m.dsh.Status())
 }
 
@@ -721,12 +755,20 @@ func (m *AdminMux) handleDshStop(w http.ResponseWriter, r *http.Request) {
 
 // restartDsh 停止并重新启动 dsh 服务，重启后异步捕获新的访问 token 并换取
 // dsh 会话 cookie（供反代转发时携带）。
+//
+// 停 dsh 前必须过忙守卫（与「切换 dsh 版本」「恢复数据」「重置插件」同一口径，见
+// AGENTS 第 5 节 gotcha 2）：插件安装/卸载在 dsh 进程内持有 profile 写锁，中途
+// 停 dsh 会连持有者一起杀掉并留下陈旧锁，之后所有插件操作白等 120 秒再失败。
+// 前端弹窗里的提示只是「提醒用户」，这里才是硬保证（脚本/旧前端/直接调 API 都走这条）。
 func (m *AdminMux) restartDsh() error {
+	if err := m.busyGuard("重启 dsh 服务"); err != nil {
+		return err
+	}
 	if err := m.dsh.Stop(); err != nil {
-		return fmt.Errorf("停止失败: %w", err)
+		return uiErr("err_dsh_stop_failed", "停止失败: %s", "detail", err.Error())
 	}
 	if err := m.dsh.Start(); err != nil {
-		return fmt.Errorf("启动失败: %w", err)
+		return uiErr("err_dsh_start_failed", "启动失败: %s", "detail", err.Error())
 	}
 	// 重启后等待并捕获新的访问 token（每次启动 dsh 都会生成新的 token），用 token
 	// 换取 dsh 会话 cookie，并标记本代凭据已落定（反代据此放行等待页）。
@@ -735,11 +777,14 @@ func (m *AdminMux) restartDsh() error {
 		go m.update.ensureNodePtyAfterBoot()
 	}
 	// dsh 起来了才查得到插件：让市场版本从「—」变成实际值（见 RefreshMarketAfterDshStart）。
-	m.update.RefreshMarketAfterDshStart()
+	if m.update != nil {
+		m.update.RefreshMarketAfterDshStart()
+	}
 	return nil
 }
 
-// handleDshRestart 重启 dsh 服务（先停止再启动）。
+// handleDshRestart 重启 dsh 服务（先停止再启动）。插件命令/市场操作进行中时
+// 由 restartDsh 的忙守卫拒绝（409），不会停机。
 func (m *AdminMux) handleDshRestart(w http.ResponseWriter, r *http.Request) {
 	if err := m.restartDsh(); err != nil {
 		writeErrFrom(w, err, http.StatusInternalServerError)
@@ -858,7 +903,7 @@ func pluginDeclaresBundle(profileWebDir, name string) bool {
 // 另外判断该插件启用后是否需要重启 dsh 服务才能生效，返回给前端决定提示文案。
 func (m *AdminMux) handleTogglePlugin(w http.ResponseWriter, r *http.Request) {
 	var body togglePluginReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Name == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_plugin_name", "缺少插件名")
 		return
 	}
@@ -933,7 +978,7 @@ type removePluginReq struct {
 // handleRemovePlugin 卸载指定插件（`dsh plugin --profile web remove <name>`）。
 func (m *AdminMux) handleRemovePlugin(w http.ResponseWriter, r *http.Request) {
 	var body removePluginReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Name == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_plugin_name", "缺少插件名")
 		return
 	}
@@ -941,6 +986,13 @@ func (m *AdminMux) handleRemovePlugin(w http.ResponseWriter, r *http.Request) {
 	// 含路径分隔符的名字也不是包名。校验不通过直接 400，连命令都不执行。
 	if !validPluginName(body.Name) {
 		writeErrU(w, http.StatusBadRequest, "err_plugin_name_invalid", "插件名不合法（仅允许 npm 包名）")
+		return
+	}
+	// 与启停互斥（同 handleTogglePlugin）：启停是整份 package.json 的 read-modify-write，
+	// remove 期间也在写同一份清单，不挡就可能让一端静默丢失（409 让用户稍后重试）。
+	if m.pluginProfileWriteBusy() {
+		writeErrOperation(w, busyf("err_plugin_profile_busy",
+			"插件安装/卸载正在进行（profile 清单正在被写入），请等它结束后再卸载"))
 		return
 	}
 	out, err := m.dsh.runPluginCmd("remove", body.Name)
@@ -1032,6 +1084,7 @@ func (m *AdminMux) handleResetPlugins(w http.ResponseWriter, r *http.Request) {
 
 	// 删除成功：把「重启 dsh + node-pty 自动 patch」放到后台执行，立即回包。
 	// 这样三者仍严格按“删除成功 → 重启 dsh → patch”的顺序发生，且不阻塞请求。
+	// 这里不再另调 busyGuard：restartDsh 内部会过忙守卫（它拿不到时返回错误，不会停机）。
 	go func() {
 		if rerr := m.restartDsh(); rerr != nil {
 			logError("[reset] dsh restart failed: %v", rerr)
@@ -1191,7 +1244,7 @@ type deleteVisitorReq struct {
 
 func (m *AdminMux) handleDeleteVisitor(w http.ResponseWriter, r *http.Request) {
 	var body deleteVisitorReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ID == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.ID == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_id", "缺少 id")
 		return
 	}
@@ -1239,7 +1292,7 @@ func (m *AdminMux) handleFnos(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Path string `json:"path"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Path == "" {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Path == "" {
 			writeErrU(w, http.StatusBadRequest, "err_need_path", "缺少 path")
 			return
 		}
@@ -1575,7 +1628,7 @@ type convertPathReq struct {
 
 func (m *AdminMux) handleConvertPath(w http.ResponseWriter, r *http.Request) {
 	var req convertPathReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
 		writeErrU(w, http.StatusBadRequest, "err_bad_request", "请求格式错误: %s", "detail", err.Error())
 		return
 	}
@@ -1738,7 +1791,7 @@ func (m *AdminMux) handleDshVersionInstall(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Version == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Version == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_version", "缺少 version")
 		return
 	}
@@ -1770,7 +1823,7 @@ func (m *AdminMux) handleDshVersionDelete(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Version == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Version == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_version", "缺少 version")
 		return
 	}
@@ -1787,7 +1840,7 @@ func (m *AdminMux) handleDshVersionSwitch(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Version string `json:"version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Version == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Version == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_version", "缺少 version")
 		return
 	}
@@ -1913,7 +1966,7 @@ type delDshDataReq struct {
 // handleDeleteDshDataBackup 删除一个 dsh 数据备份文件。
 func (m *AdminMux) handleDeleteDshDataBackup(w http.ResponseWriter, r *http.Request) {
 	var body delDshDataReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Name == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_name", "缺少 name")
 		return
 	}
@@ -1931,7 +1984,7 @@ type dshDataRestoreReq struct {
 // handleDshDataRestore 触发 dsh 数据恢复（异步执行，前端通过 /api/dsh/data-restore/status 轮询）。
 func (m *AdminMux) handleDshDataRestore(w http.ResponseWriter, r *http.Request) {
 	var body dshDataRestoreReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Name == "" {
 		writeErrU(w, http.StatusBadRequest, "err_need_name", "缺少 name")
 		return
 	}

@@ -33,6 +33,11 @@ export const useSettingsStore = defineStore('settings', () => {
   const status = ref<DshStatus | null>(null)
   const locked = ref(false)
   const loading = ref(false)
+  // 后端已经设过访问密码（GET /api/settings 只回这个标志，不回明文）。输入框是「只写」
+  // 语义：留空 = 不改；勾选 clearPassword = 显式清除。
+  const hasPassword = ref(false)
+  // 「清除密码」勾选项（只在设置页的密码输入框旁可见）。
+  const clearPassword = ref(false)
 
   // 「上次保存生效」的代理设置快照（load()/save() 成功后更新）。
   // 为什么需要单独记一份：save() 里拿本地 config 与同一 tick 的提交快照比较时，两者取自
@@ -89,6 +94,8 @@ export const useSettingsStore = defineStore('settings', () => {
       runtime.value = p.runtime
       status.value = p.status
       locked.value = p.locked
+      hasPassword.value = p.hasPassword === true
+      clearPassword.value = false
       // 后端下发的就是当前生效的配置，作为「已保存」基准
       markApplied(p.config)
     } catch (e) {
@@ -108,10 +115,19 @@ export const useSettingsStore = defineStore('settings', () => {
     loading.value = true
     // 本次要提交的配置快照（提交后 config.value 会被后端下发值覆盖，先留一份）
     const submitted = { ...config.value }
+    // 「清除密码」是显式动作，只在这次提交里生效（避免后续无关保存又带上它）。
+    const clearing = clearPassword.value
+    if (clearing) submitted.password = ''
     try {
-      const p = await api.saveSettings(submitted)
+      const p = await api.saveSettings(submitted, clearing)
       config.value = p.config
       locked.value = p.locked
+      hasPassword.value = p.hasPassword === true
+      clearPassword.value = false
+      // 占位提示用的「已设过密码」状态也同步进本地 config 的 password 字段语义：
+      // 提交成功后本地 password 是后端不回传的口令，清空本地值（输入框只写）。
+      config.value.password = ''
+
       // 部分开关（如设置页的即时保存）由调用方自行弹 toast，此处可关闭内置提示
       if (showBuiltInToast) {
         // 与「上次保存生效」的代理设置比较：dsh 只在启动时读取代理环境变量，
@@ -211,6 +227,8 @@ export const useSettingsStore = defineStore('settings', () => {
     status,
     locked,
     loading,
+    hasPassword,
+    clearPassword,
     memLimitLevel,
     savedSeq,
     dshEnvDirty,

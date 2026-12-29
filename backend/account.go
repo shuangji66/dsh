@@ -36,6 +36,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -773,23 +774,17 @@ func accountQuoteYAML(v string) string {
 
 // accountStoreGrant 把账号凭据写进 dsh 的凭据文件（原子替换 + 0600）。
 //
-// 步骤：读原文 → 删掉同名旧记录（块式/flow 式都能删）→ 在 records: 下插入新记录 →
-// 写临时文件 → rename。原文档里除这两条记录之外的字节保持不变。
+// 步骤：在 credentials 文件锁内读原文 → 删掉同名旧记录（块式/flow 式都能删）→ 在
+// records: 下插入新记录 → 写临时文件 → rename。原文档里除这两条记录之外的字节保持不变。
 func (m *AdminMux) accountStoreGrant(token string) error {
-	path, err := m.accountCredentialsPath()
-	if err != nil {
-		return err
-	}
-	text, err := accountReadFileText(path)
-	if err != nil {
-		return err
-	}
-	text = accountRemoveRecordText(text, accountGrantKey)
-	text = accountInsertRecords(text, map[string]string{
-		accountGrantKey: "{kind: grant, payload: {version: 1, token: " + accountQuoteYAML(token) +
-			", issuer: " + accountQuoteYAML(accountPlatformOrigin) + "}}",
+	return m.accountEditCredentialsFile(func(text string) (string, error) {
+		text = accountRemoveRecordText(text, accountGrantKey)
+		text = accountInsertRecords(text, map[string]string{
+			accountGrantKey: "{kind: grant, payload: {version: 1, token: " + accountQuoteYAML(token) +
+				", issuer: " + accountQuoteYAML(accountPlatformOrigin) + "}}",
+		})
+		return text, nil
 	})
-	return accountWriteFileText(path, text)
 }
 
 // accountEnsureDeviceID 读取（或创建）设备标识记录，返回其 uuid。
@@ -809,11 +804,20 @@ func (m *AdminMux) accountEnsureDeviceID() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text = accountRemoveRecordText(text, accountDeviceKey)
-	text = accountInsertRecords(text, map[string]string{
-		accountDeviceKey: "{kind: grant, payload: {id: " + accountQuoteYAML(id) + "}}",
-	})
-	if err := accountWriteFileText(path, text); err != nil {
+	// 写回走锁内的「读 → 改 → 写」：设备标识与 grant 记录在同一份文件里，不能盖掉
+	// 别人刚写入的内容。
+	if err := m.accountEditCredentialsFile(func(text string) (string, error) {
+		// 锁内重读：拿到锁之前别人可能已经写入过设备标识。
+		if existing := accountParseDeviceID(text); existing != "" {
+			id = existing
+			return text, nil
+		}
+		text = accountRemoveRecordText(text, accountDeviceKey)
+		text = accountInsertRecords(text, map[string]string{
+			accountDeviceKey: "{kind: grant, payload: {id: " + accountQuoteYAML(id) + "}}",
+		})
+		return text, nil
+	}); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -859,19 +863,9 @@ func accountParseGrantToken(text string) string {
 
 // accountRemoveGrant 删除账号凭据记录（退出登录用）。
 func (m *AdminMux) accountRemoveGrant() error {
-	path, err := m.accountCredentialsPath()
-	if err != nil {
-		return err
-	}
-	text, err := accountReadFileText(path)
-	if err != nil {
-		return err
-	}
-	next := accountRemoveRecordText(text, accountGrantKey)
-	if next == text {
-		return nil
-	}
-	return accountWriteFileText(path, next)
+	return m.accountEditCredentialsFile(func(text string) (string, error) {
+		return accountRemoveRecordText(text, accountGrantKey), nil
+	})
 }
 
 // accountReadFileText 读凭据文件；不存在时返回空串（后续插入会补出最小文档骨架）。
@@ -886,7 +880,8 @@ func accountReadFileText(path string) (string, error) {
 	return string(raw), nil
 }
 
-// accountWriteFileText 原子写凭据文件：同目录临时文件 → 0600 → rename。
+// accountWriteFileText 原子写凭据文件（以及复用它做原子写的账号库文件）：
+// 同目录临时文件 → 0600 → rename。
 //
 // 权限必须是 0600：credentials-local 会拒绝「属主之外可读」的文档并拒绝启动（见其
 // validatePermissions），所以这里显式收紧，绝不沿用旧文件的宽松位。
@@ -917,6 +912,47 @@ func accountWriteFileText(path, text string) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+// accountEditCredentialsFile 在 credentials 文件锁内完成一次「读 → 改 → 写」。
+//
+// dsh 的 `.credentials.yaml` 是 MCP 管理页（refs 块）与账号登录/登出（records 行）共用的
+// 一份文件；两边都是整份 read-modify-write + rename。如果不互斥，后写者会把对方刚写入
+// 的内容整份覆盖 —— 这个文件里装着用户所有的密钥，丢一条就是丢 key。因此两边共用同一把
+// `<path>.lock`（与 MCP 的 mcpLockAll 同一把、同一含义），并且在锁内重读最新内容再改。
+//
+// edit 收到文件当前文本（不存在时为空串），返回要写入的新文本；返回原样文本表示无需写盘。
+func (m *AdminMux) accountEditCredentialsFile(edit func(text string) (string, error)) error {
+	path, err := m.accountCredentialsPath()
+	if err != nil {
+		return err
+	}
+	// 锁文件与 credentials 同目录：首次登录时目录可能还没建（设备标识写入），先建出来。
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	release, lockErr := mcpAcquireFileLock(path, mcpPatchLockWait)
+	if lockErr != nil {
+		if errors.Is(lockErr, errMcpLockTimeout) {
+			return busyf("err_mcp_busy", "其他操作正在写入 dsh 配置，请稍后重试")
+		}
+		return lockErr
+	}
+	defer release()
+	text, err := accountReadFileText(path)
+	if err != nil {
+		return err
+	}
+	next, err := edit(text)
+	if err != nil {
+		return err
+	}
+	if next == text {
+		return nil
+	}
+	return accountWriteFileText(path, next)
 }
 
 // accountNewUUID 生成一个 v4 uuid（与 dsh 的 device 记录同格式）。

@@ -18,10 +18,11 @@ export function sseUrl(path: string): string {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(runtimeBase() + path, {
-    headers: { 'Content-Type': 'application/json' },
-    ...init
-  })
+  // 用 Headers 合并：直接 {...init} 时，调用方传进来的 headers 会整份顶掉默认的
+  // Content-Type（POST 变成无 Content-Type，后端解析不到 JSON）。
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  if (init?.headers) new Headers(init.headers).forEach((v, k) => headers.set(k, v))
+  const res = await fetch(runtimeBase() + path, { ...init, headers })
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     throw apiErrorFrom(data, res.status)
@@ -324,6 +325,8 @@ export interface SessionInfo {
 
 export interface SettingsPayload {
   config: AppConfig
+  // 后端永不回传明文 password（见 handleGetSettings）；用这个标志判断「已设过密码」。
+  hasPassword?: boolean
   locked: boolean
   runtime: RuntimeInfo
   status: DshStatus
@@ -572,10 +575,10 @@ function apiErrorFrom(data: unknown, status: number): ApiError {
 }
 
 async function requestWithHeaders<T>(path: string, init?: RequestInit, headers?: Record<string, string>): Promise<T> {
-  const res = await fetch(runtimeBase() + path, {
-    headers: { 'Content-Type': 'application/json', ...headers },
-    ...init
-  })
+  const merged = new Headers({ 'Content-Type': 'application/json' })
+  if (headers) for (const [k, v] of Object.entries(headers)) merged.set(k, v)
+  if (init?.headers) new Headers(init.headers).forEach((v, k) => merged.set(k, v))
+  const res = await fetch(runtimeBase() + path, { ...init, headers: merged })
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     throw apiErrorFrom(data, res.status)
@@ -637,10 +640,12 @@ export interface AccountClientMeta {
 // serverapi/index.ts
 export const api = {
   settings: () => request<SettingsPayload>('/api/settings'),
-  saveSettings: (config: AppConfig) =>
-    request<{ ok: boolean; locked: boolean; config: AppConfig }>('/api/settings', {
+  // clearPassword=true 是「显式清除口令」的唯一途径；password 留空按「未修改」处理
+  // （后端 handleSaveSettings 的口径，避免一次无关保存把鉴权抹成空密码）。
+  saveSettings: (config: AppConfig, clearPassword = false) =>
+    request<{ ok: boolean; locked: boolean; config: AppConfig; hasPassword?: boolean }>('/api/settings', {
       method: 'POST',
-      body: JSON.stringify({ config })
+      body: JSON.stringify({ config, clearPassword })
     }),
   // 设置页 → 运行环境 → 自定义环境变量：列表（明文，仅管理界面可见）与整表保存
   dshEnv: () => request<DshEnvPayload>('/api/dsh-env'),

@@ -392,10 +392,86 @@ type Auth struct {
 	// secretMu 保护 secret：进程外随机会话密钥（懒加载，见 sessionSecret）。
 	secretMu sync.Mutex
 	secret   string
+	// loginFailMu 保护 loginFails：按来源 IP 记录「连续登录失败」的次数与退避到期时刻
+	// （见 handleAuthRoutes 的速率限制）。
+	loginFailMu sync.Mutex
+	loginFails  map[string]*loginFailState
+}
+
+// 登录失败限速的参数（定义成变量便于单测缩短等待，不改变生产语义）：
+// 单个来源连续失败 loginFailMaxAttacks 次后开始锁定，锁定时长从 loginFailBaseLock 起
+// 翻倍（上限 loginFailMaxLock）；成功登录清零。IP 取自 realIP（X-Forwarded-For 最左项
+// 优先，取不到回落 RemoteAddr），与访客列表口径一致。
+var (
+	loginFailMaxAttacks = 5
+	loginFailBaseLock   = time.Minute
+	loginFailMaxLock    = 30 * time.Minute
+)
+
+type loginFailState struct {
+	fails    int       // 连续失败次数
+	lockedAt time.Time // 退避结束时刻（零值 = 未锁定）
+}
+
+func (a *Auth) loginFailState(ip string) *loginFailState {
+	a.loginFailMu.Lock()
+	defer a.loginFailMu.Unlock()
+	if a.loginFails == nil {
+		a.loginFails = map[string]*loginFailState{}
+	}
+	st := a.loginFails[ip]
+	if st == nil {
+		st = &loginFailState{}
+		a.loginFails[ip] = st
+	}
+	return st
+}
+
+// loginLocked 报告来源 IP 是否仍在退避期内，并返回剩余秒数（0 = 未锁定）。
+func (a *Auth) loginLocked(ip string) (bool, int) {
+	st := a.loginFailState(ip)
+	a.loginFailMu.Lock()
+	defer a.loginFailMu.Unlock()
+	if st.lockedAt.IsZero() {
+		return false, 0
+	}
+	remain := time.Until(st.lockedAt)
+	if remain <= 0 {
+		st.lockedAt = time.Time{}
+		return false, 0
+	}
+	return true, int(remain.Seconds()) + 1
+}
+
+// recordLoginFailure 记一次失败；达到阈值后按失败次数指数退避（1m、2m、4m…封顶）。
+func (a *Auth) recordLoginFailure(ip string) {
+	st := a.loginFailState(ip)
+	a.loginFailMu.Lock()
+	defer a.loginFailMu.Unlock()
+	st.fails++
+	if st.fails < loginFailMaxAttacks {
+		return
+	}
+	over := st.fails - loginFailMaxAttacks
+	lock := loginFailBaseLock << uint(over)
+	if lock > loginFailMaxLock || lock <= 0 {
+		lock = loginFailMaxLock
+	}
+	st.lockedAt = time.Now().Add(lock)
+}
+
+// clearLoginFailures 在登录成功时清零该来源的失败计数（避免一次输错后
+// 下一次再错就被锁定）。
+func (a *Auth) clearLoginFailures(ip string) {
+	st := a.loginFailState(ip)
+	a.loginFailMu.Lock()
+	defer a.loginFailMu.Unlock()
+	st.fails = 0
+	st.lockedAt = time.Time{}
 }
 
 func NewAuth() *Auth {
-	return &Auth{visitors: NewVisitorTracker()}
+	return &Auth{visitors: NewVisitorTracker(), loginFails: map[string]*loginFailState{}}
 }
 
 // safeNext 校验「登录成功后的跳转目标」（登录页 query 里的 next）。
@@ -545,6 +621,14 @@ const loginPageHTML = `<!DOCTYPE html>
 // loginErrText 返回登录页错误提示的中英文案。登录页是后端渲染的独立页面（没有前端
 // 运行时，用不上 useI18n），因此这两句直接写在这里；其余页面文案走 data-zh/data-en。
 func loginErrText(code string) (zh, en string, ok bool) {
+	if strings.HasPrefix(code, "err_login_locked:") {
+		secs := strings.TrimPrefix(code, "err_login_locked:")
+		if secs == "" {
+			secs = "0"
+		}
+		return "尝试次数过多，请 " + secs + " 秒后再试",
+			"Too many attempts. Try again in " + secs + " seconds.", true
+	}
 	switch code {
 	case "err_login_bad_password":
 		return "密码错误", "Wrong password", true
@@ -615,10 +699,20 @@ func (a *Auth) handleAuthRoutes(w http.ResponseWriter, r *http.Request, mount pr
 				serveLoginPage(w, "err_login_disabled", next, mount)
 				return true
 			}
-			if pwd != c.Password {
+			// 登录失败限速：按来源 IP 计连续失败次数，达到阈值后指数退避锁定，
+			// 避免经过反代端口（局域网可达）被无限爆破。
+			clientIP := realIP(r)
+			if locked, waitSec := a.loginLocked(clientIP); locked {
+				serveLoginPage(w, fmt.Sprintf("err_login_locked:%d", waitSec), next, mount)
+				return true
+			}
+			// 恒定时间比较，避免按响应时间猜测口令前缀。
+			if subtle.ConstantTimeCompare([]byte(pwd), []byte(c.Password)) != 1 {
+				a.recordLoginFailure(clientIP)
 				serveLoginPage(w, "err_login_bad_password", next, mount)
 				return true
 			}
+			a.clearLoginFailures(clientIP)
 			// 登录有效期取配置中的 AuthTTLHours（小时）；未配置或非法时回退到 4 小时
 			ttlSeconds := authTTLSeconds(c)
 			expire := time.Now().Unix() + int64(ttlSeconds)

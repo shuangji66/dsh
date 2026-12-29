@@ -79,6 +79,8 @@ function readonlyLabel(s: McpServer): string {
       return t('mcp_readonly_servers')
     case 'external':
       return t('mcp_readonly_external')
+    case 'builtin':
+      return t('mcp_readonly_builtin')
     default:
       return ''
   }
@@ -207,11 +209,16 @@ const hasServers = computed(() => servers.value.length > 0)
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2 min-w-0">
                 <span class="font-mono text-sm font-medium text-ink dark:text-white break-all">{{ s.name }}</span>
-                <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]">
-                  {{ originLabel(s.origin) }}
-                </span>
-                <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-brand/10 text-brand">
-                  {{ transportLabel(s.transport) }}
+                <template v-if="!s.builtin">
+                  <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]">
+                    {{ originLabel(s.origin) }}
+                  </span>
+                  <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-brand/10 text-brand">
+                    {{ transportLabel(s.transport) }}
+                  </span>
+                </template>
+                <span v-else class="text-xs font-medium px-1.5 py-0.5 rounded bg-brand/10 text-brand">
+                  {{ t('mcp_builtin') }}
                 </span>
                 <span v-if="s.oauth" class="text-xs font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]">
                   OAuth
@@ -257,7 +264,14 @@ const hasServers = computed(() => servers.value.length > 0)
               </div>
             </div>
 
-            <p class="mt-2 font-mono text-xs text-ink-soft dark:text-[#A6A6AD] break-all select-text">{{ summary(s) }}</p>
+            <p
+              v-if="s.builtin"
+              class="mt-2 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed"
+            >{{ t('mcp_builtin_runtime_desc') }}</p>
+            <p
+              v-else
+              class="mt-2 font-mono text-xs text-ink-soft dark:text-[#A6A6AD] break-all select-text"
+            >{{ summary(s) }}</p>
             <p
               v-if="readonlyLabel(s)"
               class="mt-1.5 text-xs text-ink-faint dark:text-[#8A8A92] leading-relaxed"

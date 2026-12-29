@@ -52,6 +52,9 @@ type AdminMux struct {
 	// toolsRT 管理可选托管运行时（gh / glab / python）。
 	toolsRTMu sync.Mutex
 	toolsRT   *OptionalRuntimeManager
+	// customRT 管理模型通过内置 MCP 注册的自定义命令行运行时。
+	customRTMu sync.Mutex
+	customRT   *CustomRuntimeManager
 }
 
 // newAdminMux wires the admin SPA mux onto the unix socket. crypt 可以为 nil，
@@ -1031,6 +1034,9 @@ func (m *AdminMux) handleResetPlugins(w http.ResponseWriter, r *http.Request) {
 			logError("[reset] dsh restart failed: %v", rerr)
 			return
 		}
+		// profiles 已被删掉，dsh 重启后会重新生成 web profile；等它就绪后把控制台
+		// 内置的运行时 MCP 行补回去（HMR 会自动加载）。
+		go waitAndEnsureBuiltinRuntimeMcp(m.renv)
 		if perr := m.patchNodePty(); perr != nil {
 			logWarn("[node-pty] auto-patch after reset failed: %v", perr)
 		}
@@ -1362,6 +1368,16 @@ func (m *AdminMux) buildHandler() http.Handler {
 			m.handleMcpToggle(w, r)
 		case p == "/api/mcp/delete" && r.Method == http.MethodPost:
 			m.handleMcpDelete(w, r)
+		// 自定义运行时（内置 MCP runtime_register 注册，运行时页查看/删除）
+		case p == "/api/runtime/custom" && r.Method == http.MethodGet:
+			m.handleCustomRuntimeList(w, r)
+		case p == "/api/runtime/custom/delete" && r.Method == http.MethodPost:
+			m.handleCustomRuntimeDelete(w, r)
+		// 内置运行时 MCP 的内部接口（只接受带内部 token 的本机请求）
+		case p == "/api/internal/runtimes/list" && r.Method == http.MethodPost:
+			m.handleInternalRuntimeList(w, r)
+		case p == "/api/internal/runtimes/register" && r.Method == http.MethodPost:
+			m.handleInternalRuntimeRegister(w, r)
 		// 可选托管运行时（gh / glab / python）
 		case p == "/api/runtime/tools" && r.Method == http.MethodGet:
 			m.handleRuntimeToolsStatus(w, r)

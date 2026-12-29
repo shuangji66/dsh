@@ -280,6 +280,15 @@ func runtimePathDirsFor(renv *RuntimeEnv) []string {
 			dirs = append(dirs, dir)
 		}
 	}
+	// 自定义运行时只暴露 custom/bin 一个目录（只含声明过的命令软链），排在托管
+	// 运行时之后、平台 PATH 之前。控制台启动时会先建好该目录，因此 dsh/终端启动时
+	// PATH 里已经有它，之后 runtime_register 注册的新命令无需重启 dsh 就能解析到；
+	// 目录不存在（测试或异常）时不写入一条悬空路径。
+	if dir := customRuntimeBinDirFor(renv); filepath.IsAbs(dir) {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			dirs = append(dirs, dir)
+		}
+	}
 	return dirs
 }
 

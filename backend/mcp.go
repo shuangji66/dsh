@@ -89,6 +89,7 @@ type mcpServerView struct {
 	ReadonlyReason string   `json:"readonlyReason,omitempty"`
 	Unrecognized   bool     `json:"unrecognized,omitempty"`
 	OAuth          bool     `json:"oauth,omitempty"`
+	Builtin        bool     `json:"builtin,omitempty"`
 }
 
 type mcpListPayload struct {
@@ -444,7 +445,7 @@ func yamlCollectCredentialRefs(n *yaml.Node, out map[string]bool) {
 
 // --- 文件原子写与凭据文件行级手术 ---
 
-func mcpWriteFileAtomic(path string, data []byte, mode os.FileMode) error {
+func writeFileAtomicMode(path string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -930,6 +931,14 @@ func mcpBuildState(profile, home *mcpPatchFile, refs map[string]string) (*mcpSta
 				}
 			}
 		}
+		if id == builtinRuntimeMcpRowID {
+			view.Builtin = true
+			view.Editable = false
+			view.Removable = false
+			if view.ReadonlyReason == "" {
+				view.ReadonlyReason = "builtin"
+			}
+		}
 		if view.Unrecognized {
 			view.Editable = false
 			view.Removable = false
@@ -1387,12 +1396,12 @@ func mcpWritePatchAndCredentials(profile *mcpPatchFile, home *mcpPatchFile, cred
 	if err != nil {
 		return uiErr("err_mcp_write_failed", "写入 MCP 配置失败：%s", "detail", err.Error())
 	}
-	if err := mcpWriteFileAtomic(profile.path, data, profile.mode); err != nil {
+	if err := writeFileAtomicMode(profile.path, data, profile.mode); err != nil {
 		return uiErr("err_mcp_write_failed", "写入 MCP 配置失败：%s", "detail", err.Error())
 	}
 	rollback := func() {
 		if profile.exists {
-			_ = mcpWriteFileAtomic(profile.path, []byte(profile.text), profile.mode)
+			_ = writeFileAtomicMode(profile.path, []byte(profile.text), profile.mode)
 		} else {
 			_ = os.Remove(profile.path)
 		}
@@ -1403,7 +1412,7 @@ func mcpWritePatchAndCredentials(profile *mcpPatchFile, home *mcpPatchFile, cred
 		if st, err := os.Stat(credPath); err == nil {
 			credMode = st.Mode().Perm()
 		}
-		if err := mcpWriteFileAtomic(credPath, []byte(newCred), credMode); err != nil {
+		if err := writeFileAtomicMode(credPath, []byte(newCred), credMode); err != nil {
 			rollback()
 			return uiErr("err_mcp_write_failed", "写入 MCP 配置失败：%s", "detail", err.Error())
 		}
@@ -1652,7 +1661,7 @@ func (m *AdminMux) mcpToggleServer(in mcpToggleInput) (*mcpListPayload, error) {
 		if v, ok := mcpDisabledOf(row.profileInsert); ok {
 			rowDisabled = v
 		}
-		if rowDisabled != in.Enabled {
+		if rowDisabled != !in.Enabled {
 			mcpAppendOverride(profile.seq, in.ID, !in.Enabled)
 		}
 	}

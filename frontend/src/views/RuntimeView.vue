@@ -5,7 +5,7 @@ import { storeToRefs } from 'pinia'
 import { useRuntimeStore } from '@/stores/runtime'
 import { useToastStore } from '@/stores/toast'
 import { uiErrText, uiText, useI18n, type I18nKey } from '@/composables/useI18n'
-import { api, type NodeInstallJob, type OptionalToolStatus } from '@/serverapi'
+import { api, type CustomRuntimeView, type NodeInstallJob, type OptionalToolStatus } from '@/serverapi'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ToolTokenLoginDialog from '@/components/ToolTokenLoginDialog.vue'
@@ -70,6 +70,48 @@ async function confirmLogout() {
     toast.show(t('runtime_logout_done'), 'success')
   } catch (e) {
     toast.show(uiErrText(e, t('runtime_logout_failed')), 'error', 6000)
+  }
+}
+
+// 运行时页分页：内置托管运行时 / 自定义运行时。
+const runtimeTab = ref<'builtin' | 'custom'>('builtin')
+
+// 自定义运行时（模型经内置 MCP runtime_register 注册）：页面只负责查看与删除。
+const customRuntimes = ref<CustomRuntimeView[]>([])
+const customLoaded = ref(false)
+const customDeleteVisible = ref(false)
+const customDeleteTarget = ref<CustomRuntimeView | null>(null)
+const customDeleting = ref(false)
+
+async function loadCustom(showError = false) {
+  try {
+    const r = await api.customRuntimes()
+    customRuntimes.value = r.custom || []
+    customLoaded.value = true
+  } catch (e) {
+    if (showError) toast.show(uiErrText(e, t('runtime_custom_load_failed')), 'error', 6000)
+  }
+}
+
+function askDeleteCustom(rt: CustomRuntimeView) {
+  customDeleteTarget.value = rt
+  customDeleteVisible.value = true
+}
+
+async function confirmDeleteCustom() {
+  const target = customDeleteTarget.value
+  if (!target) return
+  customDeleting.value = true
+  try {
+    const r = await api.deleteCustomRuntime(target.name)
+    customRuntimes.value = r.custom || []
+    customDeleteVisible.value = false
+    customDeleteTarget.value = null
+    toast.show(t('runtime_custom_deleted'), 'success')
+  } catch (e) {
+    toast.show(uiErrText(e, t('runtime_custom_delete_failed')), 'error', 6000)
+  } finally {
+    customDeleting.value = false
   }
 }
 
@@ -248,7 +290,7 @@ watch(
 onMounted(async () => {
   // 登录态探测要起 gh/glab 子进程，不阻塞任务通知的初始化与轮询。
   void store.loadAuth()
-  await Promise.all([store.load(true), store.loadTools(true)])
+  await Promise.all([store.load(true), store.loadTools(true), loadCustom(true)])
   const initial = node.value?.job
   lastNotifiedSeq = initial && !initial.running ? initial.seq || 0 : 0
   for (const tool of tools.value) {
@@ -271,7 +313,7 @@ onBeforeUnmount(stopPoll)
       <button
         class="g-btn-secondary h-8 px-3 text-xs"
         :disabled="loading || checking || anyJobRunning"
-        @click="store.load(true); store.loadTools(true); store.loadAuth()"
+        @click="store.load(true); store.loadTools(true); store.loadAuth(); loadCustom(true)"
       >{{ t('runtime_refresh') }}</button>
       <button
         class="g-btn-secondary h-8 px-3 text-xs"
@@ -280,6 +322,31 @@ onBeforeUnmount(stopPoll)
       >{{ checking ? t('runtime_checking') : t('runtime_check_updates') }}</button>
     </PageHeader>
 
+    <!-- 分页：内置托管运行时 / 自定义运行时 -->
+    <div class="mb-3 flex flex-wrap items-center gap-2" role="tablist">
+      <button
+        type="button"
+        role="tab"
+        class="g-chip h-8 px-3.5 transition-colors"
+        :class="runtimeTab === 'builtin' ? 'g-chip-active' : 'hover:bg-black/10 dark:hover:bg-white/20'"
+        :aria-selected="runtimeTab === 'builtin'"
+        @click="runtimeTab = 'builtin'"
+      >{{ t('runtime_tab_builtin') }}</button>
+      <button
+        type="button"
+        role="tab"
+        class="g-chip h-8 px-3.5 transition-colors"
+        :class="runtimeTab === 'custom' ? 'g-chip-active' : 'hover:bg-black/10 dark:hover:bg-white/20'"
+        :aria-selected="runtimeTab === 'custom'"
+        @click="runtimeTab = 'custom'"
+      >
+        {{ t('runtime_tab_custom') }}
+        <span v-if="customRuntimes.length > 0" class="tabular-nums">{{ customRuntimes.length }}</span>
+      </button>
+    </div>
+
+    <template v-if="runtimeTab === 'builtin'">
+    <p class="mb-3 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed">{{ t('runtime_builtin_hint') }}</p>
     <!-- 必选：Node.js -->
     <section class="g-card p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -499,6 +566,54 @@ onBeforeUnmount(stopPoll)
         <template v-else>{{ t('runtime_job_cancelled') }}</template>
       </div>
     </section>
+
+    </template>
+
+    <template v-else>
+      <p class="mb-3 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed">{{ t('runtime_custom_hint') }}</p>
+      <div
+        v-if="customLoaded && customRuntimes.length === 0"
+        class="g-card p-5 text-sm text-ink-faint dark:text-[#8A8A92]"
+      >{{ t('runtime_custom_empty') }}</div>
+      <div v-else-if="customRuntimes.length > 0" class="flex flex-col gap-4">
+        <section v-for="rt in customRuntimes" :key="rt.name" class="g-card p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="font-mono text-sm font-medium text-ink dark:text-white break-all">{{ rt.name }}</span>
+              <span class="font-mono text-xs text-ink-soft dark:text-[#A6A6AD]">v{{ rt.version }}</span>
+              <span v-if="rt.size_bytes" class="text-xs text-ink-faint dark:text-[#8A8A92]">{{ formatBytes(rt.size_bytes) }}</span>
+              <span
+                v-if="!rt.installed"
+                class="text-xs font-medium px-1.5 py-0.5 rounded bg-danger/10 text-danger-ink"
+              >{{ t('runtime_custom_missing') }}</span>
+            </div>
+            <button
+              class="g-btn-danger h-8 px-3 text-xs"
+              :disabled="customDeleting"
+              @click="askDeleteCustom(rt)"
+            >{{ t('runtime_delete') }}</button>
+          </div>
+          <p v-if="rt.description" class="mt-1.5 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed">{{ rt.description }}</p>
+          <p v-if="rt.bins && rt.bins.length > 0" class="mt-1.5 text-xs text-ink-soft dark:text-[#A6A6AD] break-all">
+            {{ t('runtime_custom_commands_list', { list: rt.bins.map((b) => b.name).join(', ') }) }}
+          </p>
+          <p v-if="rt.missing && rt.missing.length > 0" class="mt-1 text-xs text-danger-ink break-words select-text">
+            {{ t('runtime_custom_missing_list', { list: rt.missing.join(', ') }) }}
+          </p>
+        </section>
+      </div>
+    </template>
+
+    <ConfirmDialog
+      v-model:visible="customDeleteVisible"
+      :title="t('runtime_custom_delete_confirm_title')"
+      :message="t('runtime_custom_delete_confirm_msg', { name: customDeleteTarget?.name || '' })"
+      :confirm-text="t('runtime_delete')"
+      :cancel-text="t('confirm_cancel')"
+      :confirm-loading="customDeleting"
+      danger
+      @confirm="confirmDeleteCustom"
+    />
 
     <ConfirmDialog
       v-model:visible="deleteVisible"

@@ -172,6 +172,7 @@ export interface McpServer {
   readonlyReason?: string
   unrecognized?: boolean
   oauth?: boolean
+  builtin?: boolean
 }
 
 export interface McpListResponse {
@@ -201,6 +202,26 @@ export interface McpSavePayload {
   cwd?: string
   url?: string
   headers?: McpKVInput[]
+}
+
+// 自定义运行时（模型经内置 MCP runtime_register 注册，运行时页查看/删除）
+export interface CustomRuntimeBinLink {
+  name: string
+  path: string
+}
+
+export interface CustomRuntimeView {
+  name: string
+  version: string
+  description: string
+  source_type: string
+  source_ref?: string
+  bins: CustomRuntimeBinLink[]
+  installed_at: string
+  installed: boolean
+  missing?: string[]
+  commands: string[]
+  size_bytes?: number
 }
 
 export interface DshStatus {
@@ -674,6 +695,13 @@ export const api = {
     request<McpListResponse>('/api/mcp/delete', {
       method: 'POST',
       body: JSON.stringify({ id, revision })
+    }),
+  customRuntimes: () =>
+    request<{ ok: boolean; custom: CustomRuntimeView[]; binDir?: string }>('/api/runtime/custom'),
+  deleteCustomRuntime: (name: string) =>
+    request<{ ok: boolean; custom: CustomRuntimeView[] }>('/api/runtime/custom/delete', {
+      method: 'POST',
+      body: JSON.stringify({ name })
     }),
   saveDshEnv: (variables: DshEnvVar[]) =>
     request<{ ok: boolean; path: string; variables: DshEnvVar[] }>('/api/dsh-env', {

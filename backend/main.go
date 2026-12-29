@@ -83,6 +83,13 @@ func removePidFile(path string) {
 }
 
 func main() {
+	// `harness mcp-runtime` 是内置运行时 MCP 的 stdio 入口（由 dsh 的 mcp-manager
+	// 拉起），必须在控制台启动流程之前分流：它只跑 JSON-RPC 循环，不建日志/PID、
+	// 不监听 socket、不启动 dsh。
+	if len(os.Args) > 1 && os.Args[1] == "mcp-runtime" {
+		os.Exit(runMcpRuntime())
+	}
+
 	renv := loadRuntimeEnv()
 
 	cleanupLog := setupLogFile(renv.LogFile)
@@ -180,6 +187,24 @@ func main() {
 	boot := newBootState()
 	admin := newAdminMux(&renv, dsh, auth, upd, boot, crypt)
 	admin.SetSPA(embeddedFrontend())
+
+	// 自定义运行时目录与内置 MCP 的内部 token：目录先建好，确保 PATH 里的
+	// custom/bin 始终存在；token 供 `harness mcp-runtime` 子进程调内部接口。
+	if err := os.MkdirAll(customRuntimeBinDirFor(&renv), 0o755); err != nil {
+		logWarn("[runtime] failed to create custom runtime bin dir: %v", err)
+	}
+	if _, err := ensureMcpRuntimeToken(&renv); err != nil {
+		logWarn("[mcp-runtime] failed to ensure internal token: %v", err)
+	}
+	// 内置运行时 MCP 行：dsh profile 就绪时立即写入，否则（首次安装/刚重置插件）
+	// 后台等 profile 生成后再写，dsh 的 HMR 会自动加载它。
+	if err := ensureBuiltinRuntimeMcp(&renv); err != nil {
+		if errors.Is(err, errMcpProfileNotReady) {
+			go waitAndEnsureBuiltinRuntimeMcp(&renv)
+		} else {
+			logWarn("[mcp-runtime] failed to ensure builtin MCP server row: %v", err)
+		}
+	}
 
 	// 准备终端会话临时镜像目录（进程停止时整目录清除）
 	createdSessionDir := false

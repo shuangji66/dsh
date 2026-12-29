@@ -47,20 +47,13 @@ func TestRuntimeEnvDerivesPathsFromDataDir(t *testing.T) {
 		"QuickCmdsFile": renv.QuickCmdsFile,
 		"SessionDir":    renv.SessionDir,
 	}
-	// 终端会话目录随构建变体：无终端构建（-tags noterminal）里 SessionDir 为空，
-	// 启动流程因此不会创建它（见 terminal_enabled.go / terminal_disabled.go）。
-	wantSessionDir, wantQuickCmdsFile := "", ""
-	if terminalFeature {
-		wantSessionDir = filepath.Join(dataDir, "terminal-sessions")
-		wantQuickCmdsFile = filepath.Join(dataDir, "quickcmds.json")
-	}
 	want := map[string]string{
 		"ConfigFile":    filepath.Join(dataDir, "config.json"),
 		"LogFile":       filepath.Join(dataDir, "harness.log"),
 		"PidFile":       filepath.Join(dataDir, "harness.pid"),
 		"DshPidFile":    filepath.Join(dataDir, "dsh.pid"),
-		"QuickCmdsFile": wantQuickCmdsFile,
-		"SessionDir":    wantSessionDir,
+		"QuickCmdsFile": filepath.Join(dataDir, "quickcmds.json"),
+		"SessionDir":    filepath.Join(dataDir, "terminal-sessions"),
 	}
 	for k, v := range want {
 		if got[k] != v {

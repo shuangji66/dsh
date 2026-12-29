@@ -16,7 +16,6 @@ const store = useRuntimeStore()
 const { node, browser, tools, auth, loading, checking, busy, toolsBusy, browserBusy } = storeToRefs(store)
 const toast = useToastStore()
 const { t } = useI18n()
-const terminalEnabled = __TERMINAL_ENABLED__
 
 function authFor(tool: string) {
   return auth.value[tool]
@@ -643,7 +642,6 @@ onBeforeUnmount(stopPoll)
         <template v-else>
           <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]">{{ t('runtime_not_logged_in') }}</span>
           <button
-            v-if="terminalEnabled"
             class="g-btn-secondary h-8 px-3 text-xs"
             @click="goLogin(tool.tool)"
           >{{ t('runtime_login_terminal') }}</button>

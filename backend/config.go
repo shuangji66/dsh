@@ -179,11 +179,8 @@ func loadRuntimeEnv() RuntimeEnv {
 	if dshHome == "" && home != "" {
 		dshHome = filepath.Join(home, ".dsh")
 	}
-	// 快捷指令与终端会话目录都属于终端功能：无终端构建（-tags noterminal）里两者都是
-	// 空串，启动/退出流程因此不会创建或删除会话目录（见 terminal_enabled.go /
-	// terminal_disabled.go）。
-	quickCmdsFile := quickCmdsFileFor(dataDir)
-	sessionDir := sessionDirFor(dataDir)
+	quickCmdsFile := filepath.Join(dataDir, "quickcmds.json")
+	sessionDir := filepath.Join(dataDir, "terminal-sessions")
 	return RuntimeEnv{
 		DataDir:       dataDir,
 		ConfigFile:    filepath.Join(dataDir, "config.json"),

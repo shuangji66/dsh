@@ -1,7 +1,3 @@
-//go:build !noterminal
-
-// 快捷指令属于终端功能：终端被编译剔除时，它一并消失（见 terminal_disabled.go）。
-
 package main
 
 import (

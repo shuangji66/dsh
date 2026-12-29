@@ -169,30 +169,9 @@ make clean
 ./build.sh release 1.0.1 # release + 指定版本
 ```
 
-### 不含终端功能的构建
-
-终端页、PTY 会话与快捷指令可以在编译期整体剔除：产物里不会留下终端接口与 PTY 逻辑，
-前端连 xterm 都不会打包（侧边栏入口、旧 `/terminal` 路径一并收起）。
-
-```bash
-TERMINAL=0 make                  # 等价于 make noterminal
-TERMINAL=0 make release V=1.0.1
-TERMINAL=0 ./build.sh            # build.sh 同样认这个开关
-
-./build-noterminal.sh            # 一次交叉编译 amd64 + arm64 发布产物
-```
-
-两半是同一个开关：Go 侧 `-tags noterminal`，前端侧 `VITE_TERMINAL=0`。直接调
-`go build` / `vite build` 时需要自己给这两个参数。
-
-`./build-noterminal.sh` 固定按 `linux/amd64`、`linux/arm64` 编译（`CGO_ENABLED=0`），
-产物为 `dist/harness-amd64` 与 `dist/harness-arm64`；第一个参数可换输出目录，
-`VERSION=1.0.1` 可覆盖版本号。
-
 GitHub Actions（`.github/workflows/`）现在只剩两项：
 
-- `frontend-check.yaml` — 前端 push / PR 时跑 typecheck、lint、单测，并分别用默认参数与
-  `VITE_TERMINAL=0` 构建一次（后者断言 xterm 没有进包）。
+- `frontend-check.yaml` — 前端 push / PR 时跑 typecheck、lint、单测与构建。
 - `dsh-fnos-advanced-publish.yaml` — 手动把增强插件发布到 npm。
 
 控制台二进制与 dsh server 包都不再由 CI 构建：旧的 `build.yml` / `server-build.yaml`

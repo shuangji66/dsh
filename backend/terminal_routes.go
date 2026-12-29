@@ -1,10 +1,6 @@
-//go:build !noterminal
-
 // terminal_routes.go —— 终端功能的 HTTP 入口（WebSocket 会话、会话管理、快捷指令）。
 //
 // 这些路由从 admin.go 的 buildHandler 里拆出来，由 terminalRoute 一处分发：
-// 终端功能可在编译期整体剔除（`-tags noterminal`），无终端构建里同名方法恒返回 false
-// （见 terminal_disabled.go），于是这几个路径连**字符串与 handler 都不会进入产物**。
 // 新增终端相关接口时请加在这里，不要塞回 admin.go 的主 switch。
 
 package main

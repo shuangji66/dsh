@@ -1388,7 +1388,7 @@ func (m *AdminMux) buildHandler() http.Handler {
 		r.URL.Path = p
 
 		// 终端相关入口（/terminal WebSocket、会话管理、快捷指令）单独分发：
-		// 它们可以在编译期整体剔除（-tags noterminal），见 terminal_routes.go。
+		// 见 terminal_routes.go。
 		if m.terminalRoute(w, r, p) {
 			return
 		}

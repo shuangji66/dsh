@@ -33,12 +33,5 @@ jobs:
         run: npm run lint
       - name: Unit tests
         run: npm run test
-      - name: Build (terminal enabled)
+      - name: Build
         run: npm run build
-      - name: Build (TERMINAL=0) and assert xterm is not bundled
-        run: |
-          VITE_TERMINAL=0 npm run build
-          if grep -rIl --include='*.js' --include='*.css' --include='*.html' 'xterm' dist; then
-            echo "ERROR: xterm leaked into the TERMINAL=0 bundle"
-            exit 1
-          fi

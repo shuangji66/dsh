@@ -1,7 +1,3 @@
-//go:build !noterminal
-
-// 快捷指令属于终端功能（见 quickcmds.go），无终端构建里一并跳过。
-
 package main
 
 // quickcmds_crypt_test.go —— 快捷指令命令内容的落盘加密（quickcmds.go + secret.go）。

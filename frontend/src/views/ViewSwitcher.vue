@@ -26,10 +26,6 @@ const views: Record<string, Component> = {
 // 以前这里回退的是 settings，`?view=bogus` 会「导航高亮概览、页面却是设置」。
 const view = computed(() => {
   const q = typeof route.query.view === 'string' ? route.query.view : ''
-  // 无终端构建（TERMINAL=0）：`?view=terminal` 直达链接退回概览。
-  // 这里的 TerminalView 仍会被 import 解析，但构建时已被 vite 的 alias 换成占位页，
-  // xterm 与终端逻辑不会进入产物。
-  if (q === 'terminal' && !__TERMINAL_ENABLED__) return 'overview'
   // 必须用 own property 判断：`q in views` 会把 toString / constructor / __proto__
   // 这些原型链上的键也当成合法页面，`views[q]` 拿到的是函数，component :is 会报错。
   return Object.prototype.hasOwnProperty.call(views, q) ? q : 'overview'

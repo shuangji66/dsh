@@ -31,8 +31,7 @@ func (m *AdminMux) handleRuntimeToolsAuth(w http.ResponseWriter, r *http.Request
 }
 
 func (m *AdminMux) handleRuntimeToolsCheck(w http.ResponseWriter, r *http.Request) {
-	m.optionalRuntime().CheckAll()
-	writeJSON(w, m.toolsStatusPayload())
+	writeJSON(w, map[string]interface{}{"ok": true, "tools": m.optionalRuntime().CheckAll()})
 }
 
 func (m *AdminMux) handleRuntimeToolAction(w http.ResponseWriter, r *http.Request, p string) {

@@ -159,9 +159,8 @@ func pythonBinFor(renv *RuntimeEnv) string {
 
 // optionalToolState 是 <runtime>/<tool>/state.json 的内容。
 type optionalToolState struct {
-	Version    string `json:"version,omitempty"`
-	Latest     string `json:"latest,omitempty"`
-	CheckError string `json:"checkError,omitempty"`
+	Version string `json:"version,omitempty"`
+	Latest  string `json:"latest,omitempty"`
 }
 
 func readToolState(renv *RuntimeEnv, tool string) optionalToolState {
@@ -247,6 +246,7 @@ type OptionalToolStatus struct {
 	Latest          string          `json:"latest,omitempty"`
 	UpdateAvailable bool            `json:"updateAvailable"`
 	CheckError      string          `json:"checkError,omitempty"`
+	CheckErrorRef   *uiMsg          `json:"checkErrorRef,omitempty"`
 	Job             *NodeInstallJob `json:"job,omitempty"`
 }
 
@@ -324,8 +324,8 @@ func (m *OptionalRuntimeManager) Status(tool string) OptionalToolStatus {
 		}
 		out.SizeBytes = cachedSize
 	}
-	// 检查错误只反映最近一次检查结果；正在检查/刚成功会覆盖掉旧错误。
-	out.CheckError = disk.CheckError
+	// 检查错误只属于「那一次检查」的响应（见 CheckAll / runtime_tools_api.go），
+	// 不落盘、也不在状态快照里回放：进入运行时页时不应看到上次检查残留的红字。
 	out.UpdateAvailable = active != "" && disk.Latest != "" && compareVersion(disk.Latest, active) > 0
 	return out
 }
@@ -668,35 +668,42 @@ func (m *OptionalRuntimeManager) Check(tool string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	latest, err := checkToolLatest(ctx, tool)
-	st := readToolState(m.renv, tool)
-	if err != nil {
-		st.CheckError = err.Error()
-	} else {
-		st.Latest = latest
-		st.CheckError = ""
-	}
-	if werr := writeToolState(m.renv, tool, st); werr != nil {
-		logWarn("[runtime] failed to persist %s state: %v", tool, werr)
-	}
 	if err != nil {
 		logWarn("[runtime] check %s latest version failed: %v", tool, err)
 		return uiErr("err_tool_check_failed", "Failed to fetch %s latest version: %s", "tool", toolDisplayName(tool), "detail", err.Error())
 	}
+	st := readToolState(m.renv, tool)
+	st.Latest = latest
+	if werr := writeToolState(m.renv, tool, st); werr != nil {
+		logWarn("[runtime] failed to persist %s state: %v", tool, werr)
+	}
 	return nil
 }
 
-// CheckAll 并发检查全部可选工具，结果写进各自状态（单个失败不影响其它）。
-func (m *OptionalRuntimeManager) CheckAll() {
+// CheckAll 并发检查全部可选工具，返回带本次检查结果的快照（单个失败不影响其它）。
+// 失败原因只出现在这次的响应里（CheckError / CheckErrorRef），不写进 state.json ——
+// 临时网络错误不该在之后每次打开运行时页时都显示成红字。
+func (m *OptionalRuntimeManager) CheckAll() []OptionalToolStatus {
+	errs := make([]error, len(optionalToolsOrder))
 	var wg sync.WaitGroup
-	for _, tool := range optionalToolsOrder {
-		tool := tool
+	for i, tool := range optionalToolsOrder {
+		i, tool := i, tool
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = m.Check(tool)
+			errs[i] = m.Check(tool)
 		}()
 	}
 	wg.Wait()
+	out := make([]OptionalToolStatus, 0, len(optionalToolsOrder))
+	for i, tool := range optionalToolsOrder {
+		st := m.Status(tool)
+		if errs[i] != nil {
+			setErrFields(&st.CheckError, &st.CheckErrorRef, errs[i])
+		}
+		out = append(out, st)
+	}
+	return out
 }
 
 func checkToolLatest(ctx context.Context, tool string) (string, error) {
@@ -1031,7 +1038,6 @@ func (m *OptionalRuntimeManager) start(tool, action string) error {
 	// 记住最新版本，避免下次检查前界面还挂着旧结论。
 	disk := readToolState(m.renv, tool)
 	disk.Latest = latest
-	disk.CheckError = ""
 	if err := writeToolState(m.renv, tool, disk); err != nil {
 		logWarn("[runtime] failed to persist %s state: %v", tool, err)
 	}
@@ -1284,7 +1290,6 @@ func (m *OptionalRuntimeManager) installCLI(ctx context.Context, tool, version, 
 	if st.Latest == "" || compareVersion(version, st.Latest) >= 0 {
 		st.Latest = version
 	}
-	st.CheckError = ""
 	if err := writeToolState(m.renv, tool, st); err != nil {
 		return uiErr("err_tool_install_failed", "Failed to install %s %s: %s", "tool", name, "version", version, "detail", err.Error())
 	}
@@ -1374,7 +1379,6 @@ func (m *OptionalRuntimeManager) installPython(ctx context.Context, version, act
 	if st.Latest == "" || compareVersion(version, st.Latest) >= 0 {
 		st.Latest = version
 	}
-	st.CheckError = ""
 	if err := writeToolState(m.renv, toolPython, st); err != nil {
 		return uiErr("err_tool_install_failed", "Failed to install %s %s: %s", "tool", "Python", "version", version, "detail", err.Error())
 	}

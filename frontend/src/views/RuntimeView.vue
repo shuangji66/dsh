@@ -298,7 +298,7 @@ async function onCheckClick() {
     toast.show(t('runtime_updates_found', { list: parts.join(', ') }), 'info', 5000)
     return
   }
-  const failed = !okNode || !okTools || !okBrowser || tools.value.some((x) => !!x.checkError) || !!browser.value?.checkError
+  const failed = !okNode || !okTools || !okBrowser || !!node.value?.checkError || !!browser.value?.checkError || tools.value.some((x) => !!x.checkError)
   if (failed) {
     toast.show(t('runtime_check_failed'), 'error', 5000)
     return
@@ -437,7 +437,7 @@ onBeforeUnmount(stopPoll)
           · {{ t('runtime_update_available') }} v{{ node.latest }}
         </span>
       </p>
-      <div v-if="node?.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ node.checkError }}</div>
+      <div v-if="node?.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ uiText(node.checkError, node.checkErrorRef) }}</div>
 
       <div v-if="node?.job && node.job.running" class="mt-4 rounded-lg border border-line dark:border-[#2A2A32] p-3">
         <div class="flex items-center justify-between gap-3">
@@ -548,7 +548,7 @@ onBeforeUnmount(stopPoll)
         v-if="browser && browser.installed && !browser.available && browser.problem"
         class="mt-2 rounded-lg px-3 py-2 text-xs bg-danger/10 border border-danger/30 text-danger-ink break-words select-text"
       >{{ browser.problem }}</div>
-      <div v-if="browser?.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ browser.checkError }}</div>
+      <div v-if="browser?.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ uiText(browser.checkError, browser.checkErrorRef) }}</div>
 
       <div v-if="browser?.job && browser.job.running" class="mt-4 rounded-lg border border-line dark:border-[#2A2A32] p-3">
         <div class="flex items-center justify-between gap-3">
@@ -656,7 +656,7 @@ onBeforeUnmount(stopPoll)
           {{ t('runtime_auth_check_failed') }} {{ authFor(tool.tool)!.error }}
         </span>
       </div>
-      <div v-if="tool.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ tool.checkError }}</div>
+      <div v-if="tool.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ uiText(tool.checkError, tool.checkErrorRef) }}</div>
 
       <div v-if="tool.job && tool.job.running" class="mt-4 rounded-lg border border-line dark:border-[#2A2A32] p-3">
         <div class="flex items-center justify-between gap-3">

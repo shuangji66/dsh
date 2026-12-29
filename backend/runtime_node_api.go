@@ -26,11 +26,14 @@ func (m *AdminMux) handleNodeRuntimeStatus(w http.ResponseWriter, r *http.Reques
 func (m *AdminMux) handleNodeRuntimeCheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), nodeCheckTimeout)
 	defer cancel()
+	st := m.nodeRuntime().Status()
 	if err := m.nodeRuntime().CheckLatest(ctx); err != nil {
-		writeErrFrom(w, err, http.StatusBadGateway)
-		return
+		// 检查失败只附带在本次响应里，不落盘、也不在之后的状态快照里回放。
+		setErrFields(&st.CheckError, &st.CheckErrorRef, err)
+	} else {
+		st = m.nodeRuntime().Status()
 	}
-	writeJSON(w, m.nodeStatusPayload())
+	writeJSON(w, map[string]interface{}{"ok": true, "node": st})
 }
 
 func (m *AdminMux) handleNodeRuntimeInstall(w http.ResponseWriter, r *http.Request) {

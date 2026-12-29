@@ -432,6 +432,7 @@ type NodeRuntimeStatus struct {
 	UpdateAvailable bool            `json:"updateAvailable"`
 	CheckedAt       time.Time       `json:"checkedAt,omitempty"`
 	CheckError      string          `json:"checkError,omitempty"`
+	CheckErrorRef   *uiMsg          `json:"checkErrorRef,omitempty"`
 	Job             *NodeInstallJob `json:"job,omitempty"`
 	PnpmVersion     string          `json:"pnpmVersion"`
 	PnpmInstalled   bool            `json:"pnpmInstalled"`
@@ -453,7 +454,6 @@ type NodeRuntimeManager struct {
 	seq       int64
 	latest    string
 	checkedAt time.Time
-	checkErr  string
 	// sizes 缓存各版本目录占用，避免状态轮询反复遍历目录树。
 	sizes map[string]int64
 }
@@ -465,7 +465,7 @@ func newNodeRuntimeManager(renv *RuntimeEnv) *NodeRuntimeManager {
 // Status 组装当前 Node.js 运行时快照（纯读盘 + 读内存，不联网）。
 func (m *NodeRuntimeManager) Status() NodeRuntimeStatus {
 	m.mu.Lock()
-	latest, checkedAt, checkErr := m.latest, m.checkedAt, m.checkErr
+	latest, checkedAt := m.latest, m.checkedAt
 	var job *NodeInstallJob
 	if m.job != nil {
 		cp := *m.job
@@ -506,7 +506,6 @@ func (m *NodeRuntimeManager) Status() NodeRuntimeStatus {
 		Versions:        list,
 		Latest:          latest,
 		CheckedAt:       checkedAt,
-		CheckError:      checkErr,
 		Job:             job,
 		PnpmVersion:     pnpmVersion,
 		PnpmInstalled:   pnpmInstalledFor(m.renv, pnpmVersion),
@@ -533,11 +532,8 @@ func (m *NodeRuntimeManager) CheckLatest(ctx context.Context) error {
 	latest, err := fetchLatestNode26(ctx)
 	m.mu.Lock()
 	m.checkedAt = time.Now()
-	if err != nil {
-		m.checkErr = err.Error()
-	} else {
+	if err == nil {
 		m.latest = latest
-		m.checkErr = ""
 	}
 	m.mu.Unlock()
 	if err != nil {
@@ -677,13 +673,11 @@ func (m *NodeRuntimeManager) start(action string) error {
 	m.mu.Lock()
 	m.checkedAt = time.Now()
 	if err != nil {
-		m.checkErr = err.Error()
 		m.mu.Unlock()
 		logWarn("[node] resolve latest version failed: %v", err)
 		return uiErr("err_node_check_failed", "Failed to fetch Node.js version list: %s", "detail", err.Error())
 	}
 	m.latest = latest
-	m.checkErr = ""
 	if action == "update" && compareVersion(latest, active) <= 0 {
 		m.mu.Unlock()
 		return uiErr("err_node_no_update", "Node.js is already up to date (%s)", "version", active)

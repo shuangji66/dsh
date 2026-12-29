@@ -26,11 +26,14 @@ func (m *AdminMux) handleBrowserRuntimeStatus(w http.ResponseWriter, r *http.Req
 func (m *AdminMux) handleBrowserRuntimeCheck(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	st := m.browserRuntime().Status()
 	if err := m.browserRuntime().CheckLatest(ctx); err != nil {
-		writeErrFrom(w, err, http.StatusBadGateway)
-		return
+		// 检查失败只附带在本次响应里，不落盘、也不在之后的状态快照里回放。
+		setErrFields(&st.CheckError, &st.CheckErrorRef, err)
+	} else {
+		st = m.browserRuntime().Status()
 	}
-	writeJSON(w, m.browserStatusPayload())
+	writeJSON(w, map[string]interface{}{"ok": true, "browser": st})
 }
 
 func (m *AdminMux) handleBrowserRuntimeInstall(w http.ResponseWriter, r *http.Request) {

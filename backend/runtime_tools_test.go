@@ -362,6 +362,69 @@ func TestRuntimeToolsAPIAndEnv(t *testing.T) {
 	}
 }
 
+// 检查失败的临时网络错误只属于本次检查：不写 state.json、不在状态快照里回放，
+// 旧版本留下的 checkError 也不再显示。
+func TestRuntimeToolsCheckErrorIsTransient(t *testing.T) {
+	m, renv, _ := setupOptionalToolsTest(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	prevGH, prevBase, prevGlab, prevPy := ghLatestURL, ghReleaseBase, glabLatestURLs, pythonBuildBase
+	ghLatestURL = srv.URL + "/releases/latest"
+	ghReleaseBase = srv.URL + "/releases/download"
+	glabLatestURLs = []string{srv.URL + "/releases/latest"}
+	pythonBuildBase = srv.URL
+	t.Cleanup(func() {
+		ghLatestURL, ghReleaseBase, glabLatestURLs, pythonBuildBase = prevGH, prevBase, prevGlab, prevPy
+	})
+
+	// 检查接口的响应带本次错误（含 i18n code）。
+	admin := &AdminMux{renv: renv}
+	rec := httptest.NewRecorder()
+	admin.handleRuntimeToolsCheck(rec, httptest.NewRequest(http.MethodPost, "/api/runtime/tools/check", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check status code = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK    bool                 `json:"ok"`
+		Tools []OptionalToolStatus `json:"tools"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析检查响应失败: %v", err)
+	}
+	if len(resp.Tools) != len(optionalToolsOrder) {
+		t.Fatalf("应返回 %d 个工具，实得 %d", len(optionalToolsOrder), len(resp.Tools))
+	}
+	for _, st := range resp.Tools {
+		if st.CheckError == "" || st.CheckErrorRef == nil || st.CheckErrorRef.Code != "err_tool_check_failed" {
+			t.Fatalf("%s 检查失败应在本次响应里带 CheckError/CheckErrorRef: %+v", st.Tool, st)
+		}
+	}
+
+	// 普通状态快照（进入运行时页时读的）不再带旧错误，磁盘也不留 checkError。
+	for _, st := range m.Statuses() {
+		if st.CheckError != "" || st.CheckErrorRef != nil {
+			t.Fatalf("%s 状态快照不应回放旧检查错误: %+v", st.Tool, st)
+		}
+		if b, err := os.ReadFile(toolStatePathFor(renv, st.Tool)); err == nil && strings.Contains(string(b), "checkError") {
+			t.Fatalf("%s 的 state.json 不应持久化 checkError: %s", st.Tool, b)
+		}
+	}
+
+	// 旧版本写进 state.json 的 checkError 同样被忽略。
+	legacyPath := toolStatePathFor(renv, toolGH)
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyPath, []byte(`{"version":"2.108.0","latest":"2.109.0","checkError":"Get \"https://github.com/cli/cli/releases/latest\": EOF"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := m.Status(toolGH); st.CheckError != "" || st.CheckErrorRef != nil {
+		t.Fatalf("旧 state.json 里的 checkError 不应回放: %+v", st)
+	}
+}
+
 func TestToolAuthStatusParsing(t *testing.T) {
 	m, renv, _ := setupOptionalToolsTest(t)
 

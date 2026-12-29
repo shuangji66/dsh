@@ -55,7 +55,6 @@ const (
 type browserRuntimeState struct {
 	Version         string `json:"version,omitempty"`
 	Latest          string `json:"latest,omitempty"`
-	CheckError      string `json:"checkError,omitempty"`
 	KernelVersion   string `json:"kernelVersion,omitempty"`
 	KernelBuild     string `json:"kernelBuild,omitempty"`
 	SelfTestOK      bool   `json:"selfTestOk,omitempty"`
@@ -75,6 +74,7 @@ type BrowserRuntimeStatus struct {
 	Latest          string          `json:"latest,omitempty"`
 	UpdateAvailable bool            `json:"updateAvailable"`
 	CheckError      string          `json:"checkError,omitempty"`
+	CheckErrorRef   *uiMsg          `json:"checkErrorRef,omitempty"`
 	Job             *NodeInstallJob `json:"job,omitempty"`
 	Root            string          `json:"root,omitempty"`
 }
@@ -259,13 +259,12 @@ func (m *BrowserRuntimeManager) Status() BrowserRuntimeStatus {
 	m.mu.Unlock()
 
 	out := BrowserRuntimeStatus{
-		Supported:  browserRuntimeSupported(),
-		Installed:  active != "",
-		Version:    active,
-		Latest:     disk.Latest,
-		CheckError: disk.CheckError,
-		Job:        job,
-		Root:       browserRootFor(m.renv),
+		Supported: browserRuntimeSupported(),
+		Installed: active != "",
+		Version:   active,
+		Latest:    disk.Latest,
+		Job:       job,
+		Root:      browserRootFor(m.renv),
 	}
 	if active != "" {
 		kver, kbuild := browserKernelMeta(browserVersionDirFor(m.renv, active))
@@ -292,10 +291,7 @@ func (m *BrowserRuntimeManager) CheckLatest(ctx context.Context) error {
 	mirror := selectedNpmMirror()
 	client := &http.Client{Timeout: 15 * time.Second}
 	versions, tags, err := fetchMirrorPackument(client, mirror.URL, "playwright")
-	disk := readBrowserState(m.renv)
 	if err != nil {
-		disk.CheckError = err.Error()
-		_ = writeBrowserState(m.renv, disk)
 		return uiErr("err_browser_check_failed", "检查浏览器运行时更新失败：%s", "detail", err.Error())
 	}
 	latest := ""
@@ -306,12 +302,10 @@ func (m *BrowserRuntimeManager) CheckLatest(ctx context.Context) error {
 	}
 	if latest == "" {
 		err = fmt.Errorf("no playwright version found on mirror")
-		disk.CheckError = err.Error()
-		_ = writeBrowserState(m.renv, disk)
 		return uiErr("err_browser_check_failed", "检查浏览器运行时更新失败：%s", "detail", err.Error())
 	}
+	disk := readBrowserState(m.renv)
 	disk.Latest = latest
-	disk.CheckError = ""
 	_ = writeBrowserState(m.renv, disk)
 	return nil
 }
@@ -624,7 +618,6 @@ func (m *BrowserRuntimeManager) doInstall(ctx context.Context, version string) e
 	if st.Latest == "" || compareVersion(version, st.Latest) >= 0 {
 		st.Latest = version
 	}
-	st.CheckError = ""
 	st.KernelVersion = kver
 	st.KernelBuild = kbuild
 	st.SelfTestOK = ok

@@ -473,6 +473,45 @@ func TestNodeRuntimeAPIHandlers(t *testing.T) {
 	}
 }
 
+// 检查失败只附带在本次检查响应里，之后的状态快照不再显示旧错误。
+func TestNodeRuntimeCheckErrorIsTransient(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg) })
+	cfg := defaultConfig()
+	cfg.DshPort = 0
+	cfg.ProxyPort = 0
+	initConfig(&cfg)
+	renv := &RuntimeEnv{DataDir: t.TempDir(), Home: t.TempDir()}
+	m := &AdminMux{renv: renv}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	prevBase := nodeMirrorBase
+	nodeMirrorBase = srv.URL
+	t.Cleanup(func() { nodeMirrorBase = prevBase })
+
+	rec := httptest.NewRecorder()
+	m.handleNodeRuntimeCheck(rec, httptest.NewRequest(http.MethodPost, "/api/runtime/node/check", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check status code = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK   bool              `json:"ok"`
+		Node NodeRuntimeStatus `json:"node"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析检查响应失败: %v", err)
+	}
+	if resp.Node.CheckError == "" || resp.Node.CheckErrorRef == nil || resp.Node.CheckErrorRef.Code != "err_node_check_failed" {
+		t.Fatalf("检查失败应在本次响应里带 CheckError/CheckErrorRef: %+v", resp.Node)
+	}
+	if st := m.nodeRuntime().Status(); st.CheckError != "" || st.CheckErrorRef != nil {
+		t.Fatalf("状态快照不应回放旧检查错误: %+v", st)
+	}
+}
+
 func TestSaveSettingsPreservesNodeVersion(t *testing.T) {
 	prev := GetConfig()
 	t.Cleanup(func() { initConfig(&prev) })

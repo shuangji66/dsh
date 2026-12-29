@@ -114,6 +114,7 @@ export interface OptionalToolStatus {
   latest?: string
   updateAvailable: boolean
   checkError?: string
+  checkErrorRef?: UIRef
   job?: NodeInstallJob
 }
 
@@ -140,6 +141,7 @@ export interface NodeRuntimeStatus {
   updateAvailable: boolean
   checkedAt?: string
   checkError?: string
+  checkErrorRef?: UIRef
   job?: NodeInstallJob
   pnpmVersion?: string
   pnpmInstalled?: boolean
@@ -236,6 +238,7 @@ export interface BrowserRuntimeStatus {
   latest?: string
   updateAvailable: boolean
   checkError?: string
+  checkErrorRef?: UIRef
   job?: NodeInstallJob
   root?: string
 }

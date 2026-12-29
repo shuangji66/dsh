@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,6 +146,48 @@ func TestBrowserRuntimeStateRoundTrip(t *testing.T) {
 	}
 	if got.Version != "1.66.1" || got.Latest != "1.70.0" || !got.SelfTestOK {
 		t.Fatalf("state 往返不对: %+v", got)
+	}
+}
+
+// 检查失败只附带在本次检查响应里，之后的状态快照不再显示旧错误。
+func TestBrowserRuntimeCheckErrorIsTransient(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg) })
+	cfg := defaultConfig()
+	cfg.DshPort = 0
+	cfg.ProxyPort = 0
+	initConfig(&cfg)
+	renv := &RuntimeEnv{DataDir: t.TempDir(), Home: t.TempDir()}
+	m := &AdminMux{renv: renv}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	prevMirrors := npmMirrors
+	npmMirrors = []npmMirror{{Name: "测试源", Slug: "test", URL: srv.URL}}
+	t.Cleanup(func() { npmMirrors = prevMirrors })
+
+	rec := httptest.NewRecorder()
+	m.handleBrowserRuntimeCheck(rec, httptest.NewRequest(http.MethodPost, "/api/runtime/browser/check", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("check status code = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		OK      bool                 `json:"ok"`
+		Browser BrowserRuntimeStatus `json:"browser"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析检查响应失败: %v", err)
+	}
+	if resp.Browser.CheckError == "" || resp.Browser.CheckErrorRef == nil || resp.Browser.CheckErrorRef.Code != "err_browser_check_failed" {
+		t.Fatalf("检查失败应在本次响应里带 CheckError/CheckErrorRef: %+v", resp.Browser)
+	}
+	if st := m.browserRuntime().Status(); st.CheckError != "" || st.CheckErrorRef != nil {
+		t.Fatalf("状态快照不应回放旧检查错误: %+v", st)
+	}
+	if b, err := os.ReadFile(browserStatePathFor(renv)); err == nil && strings.Contains(string(b), "checkError") {
+		t.Fatalf("state.json 不应持久化 checkError: %s", b)
 	}
 }
 

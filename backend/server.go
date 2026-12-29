@@ -752,6 +752,11 @@ func (m *ServerManager) Install(version string) error {
 	if dshVersionInstalled(m.versionDir(version)) {
 		return uiErr("err_version_installed", "dsh %s 已安装，无需重复下载", "version", version)
 	}
+	// 安装 dsh 版本要用托管 Node.js 自带的 npm；没装 Node.js 运行时直接拒绝，
+	// 不回落系统 PATH（见 runtime_node.go）。
+	if managedNodeBinFor(m.renv) == "" {
+		return uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+	}
 	if !m.applying.TryLock() {
 		return busyf("err_version_op_busy", "正在执行其它 dsh 版本操作，请稍后再试")
 	}
@@ -975,7 +980,12 @@ func (m *ServerManager) runNpmInstall(ctx context.Context, dir, version string, 
 		// http 级日志：每取一个包一行，用来数「已获取 N 个包」并显示尾行。
 		"--loglevel=http",
 	}
-	cmd := exec.CommandContext(ctx, m.npmBin(), args...)
+	nodeBin := managedNodeBinFor(m.renv)
+	npmCli := managedNpmCliFor(m.renv)
+	if nodeBin == "" || npmCli == "" {
+		return uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+	}
+	cmd := exec.CommandContext(ctx, nodeBin, append([]string{npmCli}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = m.installEnv()
 	// 独立进程组：取消时要连同 npm 派生出的构建脚本子进程一起终止。
@@ -1079,10 +1089,6 @@ func (m *ServerManager) consumeNpmOutput(r io.Reader) {
 // 直接使用 PATH 中的 npm：控制台只使用平台通过环境变量（PATH）提供的 node24，
 // 而 npm 装原生依赖（node-pty / sharp / sherpa-onnx 的 prebuilds）时要按该 node 的
 // ABI 解析，两者必须来自同一套安装。
-func (m *ServerManager) npmBin() string {
-	return "npm"
-}
-
 // installEnv 构造 npm install 的环境变量。
 func (m *ServerManager) installEnv() []string {
 	env := os.Environ()
@@ -1090,6 +1096,7 @@ func (m *ServerManager) installEnv() []string {
 	if m.renv != nil && m.renv.Path != "" {
 		path = m.renv.Path
 	}
+	path = withManagedRuntimePath(m.renv, path)
 	env = setEnv(env, "PATH", path)
 	env = setEnv(env, "npm_config_cache", m.npmCacheDir())
 	env = setEnv(env, "npm_config_audit", "false")
@@ -1119,7 +1126,11 @@ func (m *ServerManager) verifyInstall(ctx context.Context, version string) error
 	// 2. 确认可执行文件真的能跑（node 缺失、prebuilds 架构不符等问题都在这一步暴露）。
 	vctx, cancel := context.WithTimeout(ctx, dshVersionVerifyTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(vctx, bin, "-V").Output()
+	nodeBin := managedNodeBinFor(m.renv)
+	if nodeBin == "" {
+		return uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+	}
+	out, err := exec.CommandContext(vctx, nodeBin, bin, "-V").Output()
 	if err != nil {
 		return uiErr("err_verify_exec_failed", "dsh -V failed: %s", "detail", err.Error())
 	}

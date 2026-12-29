@@ -66,6 +66,10 @@ func newBusyAPIFixture(t *testing.T) (*AdminMux, *UpdateManager, string) {
 	initConfig(&cfg)
 
 	dataDir := t.TempDir()
+	nodeVersion := installFakeManagedNode(t, dataDir)
+	cfg = GetConfig()
+	cfg.NodeVersion = nodeVersion
+	initConfig(&cfg)
 	home := t.TempDir()
 	// 备份要求 HOME 下的 ~/.dsh 存在（这条检查在互斥之前）。
 	if err := os.MkdirAll(filepath.Join(home, ".dsh"), 0o755); err != nil {

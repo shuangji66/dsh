@@ -35,6 +35,10 @@ func newServerTestManager(t *testing.T, dataDir string) (*UpdateManager, *Server
 	prevCfg := GetConfig()
 	initConfig(&AppConfig{})
 	t.Cleanup(func() { initConfig(&prevCfg) })
+	nodeVersion := installFakeManagedNode(t, dataDir)
+	cfg := GetConfig()
+	cfg.NodeVersion = nodeVersion
+	initConfig(&cfg)
 
 	renv := &RuntimeEnv{DataDir: dataDir, ConfigFile: filepath.Join(dataDir, "config.json")}
 	dsh := &DshManager{renv: renv, logf: func(logLevel, string, ...interface{}) {}}

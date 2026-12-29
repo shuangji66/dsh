@@ -125,6 +125,9 @@ func main() {
 	if err := syncDshShim(&renv); err != nil {
 		logWarn("[dsh] failed to sync terminal dsh shim: %v", err)
 	}
+	// 对齐托管 Node.js 的生效版本与 pnpm 稳定入口：配置里的版本缺失/目录被外部
+	// 删掉时从已装的 26.x 版本里挑最高的一版生效（见 runtime_node.go）。
+	reconcileNodeRuntime(&renv)
 
 	auth := NewAuth()
 	if cfg.AuthEnabled {
@@ -207,10 +210,14 @@ func main() {
 	// 所有核心服务已启动，现在处理 dsh 和 node-pty 安装
 	if os.Getenv("HARNESS_AUTOSTART") != "0" {
 		boot.set(phaseStarting, "")
-		// 先判断「有没有装 dsh 版本」：没装时不是故障，而是还没装（控制台概览页要
-		// 用户去版本列表里下载 + 切换），因此用专门的 not-installed 阶段 —— 反代
-		// 的等待页会显示「尚未安装 dsh 服务」并给出下一步，而不是一条启动失败报错。
-		if dsh.selectedDshVersion() == "" {
+		// 先判断托管 Node.js 是否已安装：它是运行 dsh 的前置条件，没装时进入
+		// no-node 阶段（等待页提示去「运行时」页面安装），不尝试回退系统 node。
+		if managedNodeBinFor(&renv) == "" {
+			boot.set(phaseNoNode,
+				fmt.Sprintf("请先在控制台「运行时」页面安装 Node.js 运行时（26.x）\n"+
+					"Install the Node.js runtime (26.x) from the console Runtime page"))
+			logWarn("[node] runtime is not installed: install it from the Runtime page")
+		} else if dsh.selectedDshVersion() == "" {
 			// 等待页是双语页（中英并排），因此 detail 也给中英各一行（该页的 CSS 是
 			// white-space:pre-line）。这一页是后端渲染的独立页面，用不了前端的 i18n。
 			boot.set(phaseNotInstalled,

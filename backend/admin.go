@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,6 +45,10 @@ type AdminMux struct {
 	// （详见 proxy.go 的 gatewayLine/trusted）。
 	// nil 表示未启用（测试或没有 auth/dsh 的实例）。
 	dshUI *reverseProxy
+	// nodeRT 管理托管 Node.js 运行时（运行时页 + 安装/更新/删除）。
+	// 允许为 nil（部分单测直接构造 &AdminMux{...}），由 nodeRuntime() 懒初始化。
+	nodeRTMu sync.Mutex
+	nodeRT   *NodeRuntimeManager
 }
 
 // newAdminMux wires the admin SPA mux onto the unix socket. crypt 可以为 nil，
@@ -61,6 +66,7 @@ func newAdminMux(renv *RuntimeEnv, dsh *DshManager, auth *Auth, upd *UpdateManag
 		sessions: NewSessionManager(renv),
 		boot:     boot,
 		crypt:    crypt,
+		nodeRT:   newNodeRuntimeManager(renv),
 	}
 	// 控制台入口下的 dsh 反代：路径 = 控制台 baseurl + "/dsh"（例如
 	// /app/Harness/dsh）。它由 trim_http_cgi 按控制台 entry 鉴权后转发到 app.sock，
@@ -75,6 +81,16 @@ func newAdminMux(renv *RuntimeEnv, dsh *DshManager, auth *Auth, upd *UpdateManag
 		m.dshUI.trusted = true
 	}
 	return m
+}
+
+// nodeRuntime 返回托管 Node.js 管理器（懒初始化，兼容直接构造的测试实例）。
+func (m *AdminMux) nodeRuntime() *NodeRuntimeManager {
+	m.nodeRTMu.Lock()
+	defer m.nodeRTMu.Unlock()
+	if m.nodeRT == nil {
+		m.nodeRT = newNodeRuntimeManager(m.renv)
+	}
+	return m.nodeRT
 }
 
 // writeJSON writes an indented JSON response.
@@ -481,11 +497,13 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writeErrU(w, http.StatusBadRequest, "err_mem_too_big", "dsh 内存限制不能超过 65536 MB（64GB）")
 		return
 	}
-	// 内存限制的兜底：默认值取决于 PATH 中 node 自身的堆上限。
+	// 内存限制的兜底：默认值取决于托管 Node.js 自身的堆上限。没装托管 Node.js 时
+	// 探测值为 0 —— 自动设置（DshMemAuto）允许保持 0（下次 LoadConfig 在装好 Node.js
+	// 后补齐），手动设置仍要求一个有效下限（见下面的 minDshMemLimitMB 校验）。
 	if req.Config.DshMemLimit <= 0 {
 		req.Config.DshMemLimit = defaultDshMemLimit(0)
 	}
-	if req.Config.DshMemLimit <= 0 {
+	if !req.Config.DshMemAuto && req.Config.DshMemLimit <= 0 {
 		writeErrU(w, http.StatusBadRequest, "err_mem_zero", "dsh 内存限制必须大于 0 MB")
 		return
 	}
@@ -504,6 +522,10 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prevNpmRegistry := normalizeNpmRegistry(GetConfig().NpmRegistry)
+	// 托管 Node.js 的生效版本只由运行时页（安装/更新/切换）维护，设置页既不可见也
+	// 不允许改：这里始终以服务端当前值为准，避免旧标签页拿着过期快照保存设置时把
+	// 生效版本覆盖回旧版本（或清空）。
+	req.Config.NodeVersion = GetConfig().NodeVersion
 	// 手动设置的 node 堆内存上限过低时拒绝保存（前端同阈值红字提示并阻止提交）：
 	// 这个量级下 dsh 起来就会频繁 GC / OOM，比「保存成功但跑不稳」更糟。
 	// 「自动设置」不受此限：自动模式不使用这个持久化值，它可能是历史遗留的小数值。
@@ -640,6 +662,10 @@ func (m *AdminMux) handleDshStart(w http.ResponseWriter, r *http.Request) {
 		writeErrU(w, http.StatusConflict, "err_dsh_running", "dsh 已在运行")
 		return
 	}
+	if managedNodeBinFor(m.renv) == "" {
+		writeErrU(w, http.StatusConflict, "err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+		return
+	}
 	// 「没有选中的版本」在这里就拦住并给中文指引：DshManager.Start 那条错误是英文的
 	// （它会被日志打印，见 AGENTS 规则 7），直接透出会让用户看到一句英文。
 	if m.dsh.selectedDshVersion() == "" {
@@ -654,6 +680,12 @@ func (m *AdminMux) handleDshStart(w http.ResponseWriter, r *http.Request) {
 	// 换取 dsh 会话 cookie（反代转发时携带该 cookie），并标记本代凭据已落定，
 	// 否则反代会一直停在等待页（见 DshManager.SessionSettled）。
 	go captureDshSession(m.dsh)
+	// 手动启动（常见于「先装 Node.js 再启动 dsh」）也要补一次 node-pty 校正：
+	// 控制台启动时 Node.js 没装的话那次启动流水线没跑到这一步。异步执行，需要
+	// 重启时它自己会处理停/起与凭据换取。
+	if m.update != nil {
+		go m.update.ensureNodePtyAfterBoot()
+	}
 	// dsh 起来了才查得到插件：让市场版本从「—」变成实际值（见 RefreshMarketAfterDshStart）。
 	m.update.RefreshMarketAfterDshStart()
 	writeJSON(w, m.dsh.Status())
@@ -679,6 +711,9 @@ func (m *AdminMux) restartDsh() error {
 	// 重启后等待并捕获新的访问 token（每次启动 dsh 都会生成新的 token），用 token
 	// 换取 dsh 会话 cookie，并标记本代凭据已落定（反代据此放行等待页）。
 	go captureDshSession(m.dsh)
+	if m.update != nil {
+		go m.update.ensureNodePtyAfterBoot()
+	}
 	// dsh 起来了才查得到插件：让市场版本从「—」变成实际值（见 RefreshMarketAfterDshStart）。
 	m.update.RefreshMarketAfterDshStart()
 	return nil
@@ -687,7 +722,7 @@ func (m *AdminMux) restartDsh() error {
 // handleDshRestart 重启 dsh 服务（先停止再启动）。
 func (m *AdminMux) handleDshRestart(w http.ResponseWriter, r *http.Request) {
 	if err := m.restartDsh(); err != nil {
-		writeErr(w, err.Error(), http.StatusInternalServerError)
+		writeErrFrom(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, m.dsh.Status())
@@ -702,7 +737,11 @@ func (m *AdminMux) handleDshRestart(w http.ResponseWriter, r *http.Request) {
 func (m *AdminMux) handleListPlugins(w http.ResponseWriter, r *http.Request) {
 	out, err := m.dsh.runPluginCmd("list")
 	if err != nil {
-		writeErrU(w, http.StatusInternalServerError, "err_plugin_list_failed", "执行插件列表失败: %s", "detail", err.Error())
+		detail := err.Error()
+		if tail := tailLines(out, 3); tail != "(no output)" {
+			detail += ": " + tail
+		}
+		writeErrU(w, http.StatusInternalServerError, "err_plugin_list_failed", "执行插件列表失败: %s", "detail", detail)
 		return
 	}
 	plugins := parsePluginList(out)
@@ -1287,6 +1326,19 @@ func (m *AdminMux) buildHandler() http.Handler {
 			m.handleGetDshEnv(w, r)
 		case p == "/api/dsh-env" && r.Method == http.MethodPost:
 			m.handleSaveDshEnv(w, r)
+		// 托管 Node.js 运行时（运行时页：状态 / 检查更新 / 安装 / 更新 / 取消 / 删除）
+		case p == "/api/runtime/node" && r.Method == http.MethodGet:
+			m.handleNodeRuntimeStatus(w, r)
+		case p == "/api/runtime/node/check" && r.Method == http.MethodPost:
+			m.handleNodeRuntimeCheck(w, r)
+		case p == "/api/runtime/node/install" && r.Method == http.MethodPost:
+			m.handleNodeRuntimeInstall(w, r)
+		case p == "/api/runtime/node/update" && r.Method == http.MethodPost:
+			m.handleNodeRuntimeUpdate(w, r)
+		case p == "/api/runtime/node/cancel" && r.Method == http.MethodPost:
+			m.handleNodeRuntimeCancel(w, r)
+		case p == "/api/runtime/node/delete" && r.Method == http.MethodPost:
+			m.handleNodeRuntimeDelete(w, r)
 		case p == "/api/dsh/start" && r.Method == http.MethodPost:
 			m.handleDshStart(w, r)
 		case p == "/api/dsh/stop" && r.Method == http.MethodPost:

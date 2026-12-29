@@ -65,6 +65,7 @@ func newPluginCmdFixture(t *testing.T) *pluginCmdFixture {
 	prevCfg := GetConfig()
 	cfg := GetConfig()
 	cfg.DshVersion = version
+	cfg.NodeVersion = installFakeManagedNode(t, dataDir)
 	initConfig(&cfg)
 	t.Cleanup(func() { initConfig(&prevCfg) })
 	t.Setenv("HARNESS_TEST_OUT", outFile)

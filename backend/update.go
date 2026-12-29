@@ -886,6 +886,16 @@ func extractArchive(src, dest string) error {
 // extractTarGz 解压 .tar.gz（.tgz 同理）到目标目录，用于 dsh 数据备份的还原
 // （`dsh-data-*`）。
 func extractTarGz(src, dest string) error {
+	return extractTarGzOpts(src, dest, false)
+}
+
+// extractTarGzStrip 与 extractTarGz 相同，但会剥掉归档顶层目录
+// （官方 Node.js tarball 顶层是 `node-v<版本>-linux-<arch>/`）。
+func extractTarGzStrip(src, dest string) error {
+	return extractTarGzOpts(src, dest, true)
+}
+
+func extractTarGzOpts(src, dest string, stripTop bool) error {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
@@ -896,12 +906,16 @@ func extractTarGz(src, dest string) error {
 		return err
 	}
 	defer gz.Close()
-	return extractTar(gz, dest)
+	return extractTarOpts(gz, dest, stripTop)
 }
 
 // extractTar 解压一个已解压的 tar 流到目标目录。保持 tar 内的相对路径不变
 // （不剥离顶层目录）。解压器现在只有 gz 一条，路径越界与软链逃逸的防护也只有一份。
 func extractTar(rd io.Reader, dest string) error {
+	return extractTarOpts(rd, dest, false)
+}
+
+func extractTarOpts(rd io.Reader, dest string, stripTop bool) error {
 	tr := tar.NewReader(rd)
 	// destRoot 用于「解析软链后仍在目标内」的判定；destLex 用于便宜的字符串前缀检查。
 	destLex := filepath.Clean(dest)
@@ -921,6 +935,19 @@ func extractTar(rd io.Reader, dest string) error {
 			return err
 		}
 		name := hdr.Name
+		if stripTop {
+			// 剥掉归档顶层目录：`node-v26.15.1-linux-x64/bin/node` → `bin/node`。
+			// 顶层目录自身的条目（没有后续路径）直接跳过。
+			clean := strings.TrimPrefix(filepath.ToSlash(name), "./")
+			idx := strings.IndexByte(clean, '/')
+			if idx < 0 {
+				continue
+			}
+			name = clean[idx+1:]
+			if name == "" {
+				continue
+			}
+		}
 		if name == "" {
 			continue
 		}

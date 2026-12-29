@@ -160,6 +160,7 @@ func newPluginInstallFixture(t *testing.T, script string) *pluginInstallFixture 
 	// 端口取一个不会命中本机真实 dsh 进程的值；市场忙碌探测在下面直接固定成「不忙」。
 	cfg.DshPort = 65535
 	cfg.DshVersion = version
+	cfg.NodeVersion = installFakeManagedNode(t, dataDir)
 	initConfig(&cfg)
 
 	prevBusy := marketBusyFn

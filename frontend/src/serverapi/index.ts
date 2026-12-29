@@ -78,6 +78,49 @@ export interface AppConfig {
   // 「自定义环境变量」开关（默认关闭）：打开后把 dsh-env.json 里的变量注入 dsh 进程。
   // 变量值加密落盘（见后端 dsh_env.go）；保存配置后仍需重启 dsh 才生效。
   dshEnvEnabled: boolean
+  // 当前生效的托管 Node.js 版本（由运行时页管理；设置页只原样回传，不编辑）。
+  nodeVersion?: string
+}
+
+// 托管 Node.js 运行时（运行时页）
+export interface NodeVersionEntry {
+  version: string
+  active: boolean
+  sizeBytes?: number
+}
+
+export interface NodeInstallJob {
+  version?: string
+  action?: 'install' | 'update' | string
+  phase?: string
+  message?: string
+  messageRef?: UIRef
+  error?: string
+  errorRef?: UIRef
+  cancelled?: boolean
+  running?: boolean
+  progress?: number
+  total?: number
+  seq?: number
+}
+
+export interface NodeRuntimeStatus {
+  supported: boolean
+  required: boolean
+  series: string
+  installed: boolean
+  version: string
+  path: string
+  npmPath: string
+  sizeBytes?: number
+  versions: NodeVersionEntry[]
+  latest?: string
+  updateAvailable: boolean
+  checkedAt?: string
+  checkError?: string
+  job?: NodeInstallJob
+  pnpmVersion?: string
+  pnpmInstalled?: boolean
 }
 
 export interface DshStatus {
@@ -481,6 +524,27 @@ export const api = {
     }),
   // 设置页 → 运行环境 → 自定义环境变量：列表（明文，仅管理界面可见）与整表保存
   dshEnv: () => request<DshEnvPayload>('/api/dsh-env'),
+  // 运行时页：托管 Node.js 状态 / 检查更新 / 安装 / 更新 / 取消 / 删除版本
+  nodeRuntime: () => request<{ ok: boolean; node: NodeRuntimeStatus }>('/api/runtime/node'),
+  checkNodeRuntime: () =>
+    request<{ ok: boolean; node: NodeRuntimeStatus }>('/api/runtime/node/check', { method: 'POST' }),
+  installNodeRuntime: () =>
+    request<{ ok: boolean; started: boolean; node: NodeRuntimeStatus }>('/api/runtime/node/install', {
+      method: 'POST'
+    }),
+  updateNodeRuntime: () =>
+    request<{ ok: boolean; started: boolean; node: NodeRuntimeStatus }>('/api/runtime/node/update', {
+      method: 'POST'
+    }),
+  cancelNodeRuntime: () =>
+    request<{ ok: boolean; cancelled: boolean; node: NodeRuntimeStatus }>('/api/runtime/node/cancel', {
+      method: 'POST'
+    }),
+  deleteNodeVersion: (version: string) =>
+    request<{ ok: boolean; deleted: string; node: NodeRuntimeStatus }>('/api/runtime/node/delete', {
+      method: 'POST',
+      body: JSON.stringify({ version })
+    }),
   saveDshEnv: (variables: DshEnvVar[]) =>
     request<{ ok: boolean; path: string; variables: DshEnvVar[] }>('/api/dsh-env', {
       method: 'POST',

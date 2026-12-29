@@ -39,25 +39,15 @@ func ensureNodePty(renv *RuntimeEnv, home string) (restartNeeded bool, err error
 		home = "/var/apps/Harness/shares/Harness"
 	}
 
-	// 等待 pnpm 可用（冷启动时 harness 可能刚安装完 pnpm）。
-	pnpmPath := pnpmBinPath()
-	timeout := time.After(5 * time.Minute)
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-timeout:
-			return false, fmt.Errorf("timed out waiting for pnpm at %s", pnpmPath)
-		case <-ticker.C:
-			if _, err := os.Stat(pnpmPath); err == nil {
-				goto waitWebDir
-			} else if !os.IsNotExist(err) {
-				return false, fmt.Errorf("checking pnpm existence: %w", err)
-			}
-		}
+	// pnpm 由托管 Node.js 的安装流程一并装好（<数据目录>/runtime/pnpm/<版本>）：
+	// 不再等待平台 PATH 里的 pnpm，也不回退系统 node。缺失说明 Node.js 运行时
+	// 不完整，直接报错（调用方只记 WARN，不阻塞控制台）。
+	nodeBin := managedNodeBinFor(renv)
+	pnpmCli := managedPnpmCliFor(renv)
+	if nodeBin == "" || pnpmCli == "" {
+		return false, fmt.Errorf("managed Node.js runtime or pnpm is not installed")
 	}
 
-waitWebDir:
 	webDir := filepath.Join(home, ".dsh", "profiles", "web")
 	webTimeout := time.After(2 * time.Minute)
 	webTicker := time.NewTicker(3 * time.Second)
@@ -115,9 +105,13 @@ setup:
 	}
 
 	// 5) 进入 web 目录执行 pnpm install，让 node-pty 1.2.0-beta.15 真正生效。
-	cmd := exec.Command(pnpmPath, "install", "--no-frozen-lockfile")
+	cmd := exec.Command(nodeBin, pnpmCli, "install", "--no-frozen-lockfile")
 	cmd.Dir = webDir
-	cmd.Env = append(os.Environ(), "PNPM_HOME="+renv.PnpmHome)
+	cmd.Env = os.Environ()
+	if renv != nil && renv.PnpmHome != "" {
+		cmd.Env = setEnv(cmd.Env, "PNPM_HOME", renv.PnpmHome)
+	}
+	cmd.Env = setEnv(cmd.Env, "PATH", withManagedRuntimePath(renv, os.Getenv("PATH")))
 	// 清理了残留的 patchedDependencies 条目后，node_modules 目录会被 pnpm 移除
 	// 重建；在无 TTY 环境下需显式放行，否则会触发
 	// ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY 而中止安装。已在上一步把顶层
@@ -132,11 +126,6 @@ setup:
 	}
 	logInfo("[node-pty] dependencies reinstalled, node-pty pinned to 1.2.0-beta.15 (dsh restart required)")
 	return restartNeeded, nil
-}
-
-// pnpmBinPath 返回 pnpm 可执行文件路径（平台部署目录的固定位置）。
-func pnpmBinPath() string {
-	return filepath.Join("/var/apps/Harness", "var/pnpm/pnpm")
 }
 
 // setEnv 在 env 切片中把键 key 的值设为 value：先剔除已有的同名条目再追加，

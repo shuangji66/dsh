@@ -46,13 +46,17 @@ const (
 	// 选中的版本目录）。它不是「故障」而是「还没装」：等待页会提示去控制台概览页
 	// 下载并切换一个版本（见 proxy.go 的等待页文案）。
 	phaseNotInstalled = "not-installed"
+	// phaseNoNode：托管 Node.js 运行时还没安装（`<数据目录>/runtime/node/` 下没有
+	// 生效版本）。它是运行 dsh 的前置条件：等待页提示去控制台「运行时」页面安装
+	// Node.js（26.x），而不是报启动失败。
+	phaseNoNode = "no-node"
 )
 
 // userActionPhase 报告某个启动阶段是否需要用户动手（等待页显示说明、不再转圈，
 // 且反代不会把它改写成 starting/stopped/auth）。
 func userActionPhase(phase string) bool {
 	switch phase {
-	case phaseFailed, phaseDisabled, phaseNotInstalled, phaseAuthFailed:
+	case phaseFailed, phaseDisabled, phaseNotInstalled, phaseNoNode, phaseAuthFailed:
 		return true
 	}
 	return false

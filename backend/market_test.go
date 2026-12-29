@@ -55,6 +55,10 @@ func newMarketTestManager(t *testing.T, dataDir, version string) *UpdateManager 
 	prevCfg := GetConfig()
 	initConfig(&AppConfig{DshPort: 0, DshVersion: version})
 	t.Cleanup(func() { initConfig(&prevCfg) })
+	nodeVersion := installFakeManagedNode(t, dataDir)
+	cfg := GetConfig()
+	cfg.NodeVersion = nodeVersion
+	initConfig(&cfg)
 
 	renv := &RuntimeEnv{DataDir: dataDir, ConfigFile: filepath.Join(dataDir, "config.json")}
 	dsh := &DshManager{renv: renv, logf: func(logLevel, string, ...interface{}) {}}

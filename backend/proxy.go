@@ -405,6 +405,9 @@ window.__DSH_WAIT__=__WAIT_STATE__;
     'not-installed':['尚未安装 dsh 服务','The dsh service is not installed',
       '请先在控制台「概览」页的版本列表里下载一个 dsh 版本，然后点「切换」启动它。',
       'Download a dsh version from the console overview page, then switch to it.'],
+    'no-node':['尚未安装 Node.js 运行时','The Node.js runtime is not installed',
+      '请先在控制台「运行时」页面安装 Node.js 运行时（26.x）。',
+      'Install the Node.js runtime (26.x) from the console Runtime page first.'],
     'auth-failed':['无法获取 dsh 访问凭据','Could not obtain dsh access credentials',
       '控制台正在后台自动重试；若长时间未恢复，请在控制台「概览」页重启 dsh 服务。',
       'The console keeps retrying in the background. If this persists, restart dsh from the console overview page.'],
@@ -429,11 +432,11 @@ window.__DSH_WAIT__=__WAIT_STATE__;
     var t=TEXT[(s&&s.phase)||'starting']||TEXT.starting;
     titleEl.textContent=t[0]+' / '+t[1];
     subEl.innerHTML=t[2]+'<span class="en">'+t[3]+'</span>';
-    var broken=s&&(s.phase==='failed'||s.phase==='stopped'||s.phase==='disabled'||s.phase==='not-installed'||s.phase==='auth-failed');
+    var broken=s&&(s.phase==='failed'||s.phase==='stopped'||s.phase==='disabled'||s.phase==='not-installed'||s.phase==='no-node'||s.phase==='auth-failed');
     spinnerEl.style.display=broken?'none':'';
     // failed / not-installed 的 detail 都要显示：前者是启动失败原因，后者是
     // 「该去哪里装版本」的指引（后端下发的是本地化后的安装目录路径）。
-    if(s&&(s.phase==='failed'||s.phase==='not-installed')&&s.detail){ detailEl.textContent=s.detail; detailEl.style.display='block'; }
+    if(s&&(s.phase==='failed'||s.phase==='not-installed'||s.phase==='no-node')&&s.detail){ detailEl.textContent=s.detail; detailEl.style.display='block'; }
     else { detailEl.style.display='none'; }
   }
 
@@ -766,6 +769,16 @@ func (p *reverseProxy) state() (proxyState, *BackendChecker) {
 	// 只在 phase 恰好是 not-installed 时多读一次配置，反代热路径上就不必每次 stat 版本目录。
 	if phase == phaseNotInstalled && p.dsh.selectedDshVersion() != "" {
 		phase, detail = phaseStarting, ""
+	}
+	// 同理：「未安装 Node.js 运行时」阶段在用户装好 Node.js 之后必须作废，否则等待页
+	// 会一直挂着「请先安装 Node.js」——此时 dsh 仍未启动（安装 Node.js 不会自动拉起
+	// dsh），按「已停止 / 尚未安装 dsh 服务」呈现，让用户去概览页启动。
+	if phase == phaseNoNode && managedNodeBinFor(p.dsh.renv) != "" {
+		if p.dsh.selectedDshVersion() == "" {
+			phase, detail = phaseNotInstalled, ""
+		} else {
+			phase, detail = phaseStopped, ""
+		}
 	}
 
 	// 端口已通但凭据还没落定：让后台探测一次上一次留下的 cookie 是否仍然有效

@@ -5,6 +5,8 @@ import { useTheme } from '@/composables/useTheme'
 import { useI18n } from '@/composables/useI18n'
 import { useKeyboardInset } from '@/composables/useKeyboardInset'
 import Toast from '@/components/Toast.vue'
+import { useRuntimeStore } from '@/stores/runtime'
+import { useToastStore } from '@/stores/toast'
 import router from './router'
 import { icons } from '@/utils/icons'
 
@@ -38,10 +40,22 @@ const toggleCollapse = () => {
   collapsed.value = !collapsed.value
 }
 
+// 托管 Node.js 未安装时进入控制台就提示先安装（运行时页是安装入口）。
+const runtimeStore = useRuntimeStore()
+const toast = useToastStore()
+function notifyMissingRuntime() {
+  runtimeStore.load().then(() => {
+    if (runtimeStore.node && !runtimeStore.node.installed) {
+      toast.show(t('runtime_node_missing_toast'), 'error', 6000)
+    }
+  }).catch(() => {})
+}
+
 // 导航项：label 用 i18n 翻译。用 as const 固定 icon 为字面量联合类型，
 // 模板里 icons[item.icon] 才能被 vue-tsc 正确推导（否则 icon 退化为 string）。
 const allNav = [
   { name: 'overview', labelKey: 'nav_overview', icon: 'overview' },
+  { name: 'runtime', labelKey: 'nav_runtime', icon: 'runtime' },
   { name: 'settings', labelKey: 'nav_settings', icon: 'settings' },
   { name: 'directory', labelKey: 'nav_directory', icon: 'folder' },
   { name: 'plugins', labelKey: 'nav_plugins', icon: 'plugin' },
@@ -126,6 +140,7 @@ const languageTooltip = computed(() =>
 onMounted(() => {
   // 打开时一律先到概览页；带 ?view= 的直达链接由 current/applyDefaultView 保留。
   router.isReady().then(applyDefaultView, () => {})
+  notifyMissingRuntime()
 
   // 用 replace 切换子页面，URL 始终保持在 / 路径下；兜底处理浏览器后退/手势，
   // 若触发 popstate 则把当前子页面重新压回，阻断切页

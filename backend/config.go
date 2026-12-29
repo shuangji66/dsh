@@ -64,6 +64,10 @@ type AppConfig struct {
 	// 这是本应用唯一的 dsh 版本来源 —— 不再有「server 包内置在 fpk 里」这一形态，
 	// 也没有压缩包备份/回退：换版本 = 换一个已安装的版本目录（见 SwitchVersion）。
 	DshVersion string `json:"dshVersion,omitempty"`
+	// NodeVersion 是**当前生效的托管 Node.js 版本**（`<数据目录>/runtime/node/<版本>`）。
+	// 控制台运行 dsh、安装 dsh 版本、执行插件命令与 pnpm 都只用这一份托管 node，
+	// 不回退系统 PATH（见 runtime_node.go）。空串表示尚未安装 Node.js 运行时。
+	NodeVersion string `json:"nodeVersion,omitempty"`
 	// 主目录（dsh 的 HOME）**不可配置**：它恒为本应用的 shares 目录
 	// （/var/apps/<AppName>/shares/<AppName> 的实际路径），见 DshManager.effectiveHome。
 	// 曾经存在的 homeDir 配置项与资源页的「设置为主目录」功能已整体移除 —— 目标目录的
@@ -297,11 +301,11 @@ var (
 	nodeHeapCachedOK bool
 )
 
-// detectNodeHeapLimitMB 探测 PATH 中 node 的默认堆上限并折算为 MB（四舍五入）。
-// 控制台只使用平台通过环境变量（PATH）提供的 node24，不再有版本切换，因此结果只需
-// 缓存一份：同一台机器上 node 的默认上限只取决于该 node 与可用内存，不必每次拉设置
-// 都起一个 node 进程。探测失败（node 不存在 / 输出无法解析 / 超时）返回 0，由调用方
-// 决定回退；失败结果不缓存，留待下次重试。
+// detectNodeHeapLimitMB 探测**托管** Node.js 的默认堆上限并折算为 MB（四舍五入）。
+// 不再回退系统 PATH 里的 node：没有安装托管 Node.js 时直接返回 0，由调用方决定回退。
+// 结果缓存一份（同一版本 node 的默认上限只取决于该 node 与可用内存），切换托管
+// Node.js 版本时由 resetNodeHeapCache 清掉。探测失败（输出无法解析 / 超时）返回 0，
+// 失败结果不缓存，留待下次重试。
 func detectNodeHeapLimitMB() int {
 	nodeHeapMu.Lock()
 	if nodeHeapCachedOK {
@@ -310,7 +314,11 @@ func detectNodeHeapLimitMB() int {
 		return mb
 	}
 	nodeHeapMu.Unlock()
-	mb := probeNodeHeapLimitMB()
+	node := managedNodeBinFor(nil)
+	if node == "" {
+		return 0
+	}
+	mb := probeNodeHeapLimitMB(node)
 	if mb > 0 {
 		nodeHeapMu.Lock()
 		nodeHeapCachedMB = mb
@@ -320,11 +328,19 @@ func detectNodeHeapLimitMB() int {
 	return mb
 }
 
-// probeNodeHeapLimitMB 起一个 node 进程做探测，5 秒超时。
-func probeNodeHeapLimitMB() int {
+// resetNodeHeapCache 清掉堆上限探测缓存（托管 Node.js 安装 / 切换后调用）。
+func resetNodeHeapCache() {
+	nodeHeapMu.Lock()
+	nodeHeapCachedMB = 0
+	nodeHeapCachedOK = false
+	nodeHeapMu.Unlock()
+}
+
+// probeNodeHeapLimitMB 用指定的托管 node 可执行文件做探测，5 秒超时。
+func probeNodeHeapLimitMB(nodePath string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "-e", nodeHeapLimitProbe)
+	cmd := exec.CommandContext(ctx, nodePath, "-e", nodeHeapLimitProbe)
 	out, err := cmd.Output()
 	if err != nil {
 		logWarn("[node] failed to probe default heap limit: %v", err)

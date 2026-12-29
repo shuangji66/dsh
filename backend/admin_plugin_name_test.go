@@ -93,6 +93,7 @@ func pluginGuardFixture(t *testing.T) (*AdminMux, string, string, string) {
 	// 端口取一个不会命中本机真实 dsh 进程的值（Stop/扫描 /proc 时会用到）。
 	cfg.DshPort = 65535
 	cfg.DshVersion = "1.2.3"
+	cfg.NodeVersion = installFakeManagedNode(t, dataDir)
 	initConfig(&cfg)
 
 	renv := &RuntimeEnv{Home: home, Path: binDir, DataDir: dataDir, ConfigFile: filepath.Join(t.TempDir(), "config.json")}

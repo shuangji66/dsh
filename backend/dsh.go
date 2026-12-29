@@ -1169,17 +1169,33 @@ func (m *DshManager) buildEnv() []string {
 		}
 	}
 
-	if m.renv.Path != "" {
-		pathVal := m.renv.Path
-		// 控制台只使用平台通过环境变量（PATH）提供的 node24，不再前置其它 node 版本。
-		// 当前选中的 dsh 版本自带的 node_modules/.bin 前置到 PATH：dsh 本体与它派生
-		// 的 CLI 子进程（`dsh plugin …`）都按 PATH 解析可执行文件，插件安装时 pnpm
-		// 也要靠这条路径找到 dsh 的 CLI。没有选中版本（未安装）时不前置，PATH 保持
-		// 平台原样（这种状态下 Start() 会直接拒绝启动，见 Start）。
-		if v := m.selectedDshVersion(); v != "" {
-			pathVal = versionBinDirFor(m.renv, v) + ":" + pathVal
+	{
+		// PATH = 托管 Node.js 的 bin + pnpm 稳定入口 + 当前选中 dsh 版本的
+		// node_modules/.bin + 平台 PATH。托管 Node.js 永远排在最前：控制台不再
+		// 依赖系统 PATH 里的 node（见 runtime_node.go 的「绝不回退系统 PATH」）。
+		// 当前选中的 dsh 版本自带的 node_modules/.bin 前置：dsh 本体与它派生的
+		// CLI 子进程（`dsh plugin …`）都按 PATH 解析可执行文件，插件安装时 pnpm
+		// 也要靠这条路径找到 dsh 的 CLI。没有选中版本时不前置。
+		basePath := ""
+		if m.renv != nil && m.renv.Path != "" {
+			basePath = m.renv.Path
+		} else {
+			basePath = os.Getenv("PATH")
 		}
-		set("PATH=", pathVal)
+		// 平台可能没有下发 PATH（或 PATH 缺 /usr/bin:/bin）：兜底追加标准系统目录，
+		// 否则 dsh 派生的 bash/sh 等基础工具会 ENOENT。托管 Node.js 仍排在最前，
+		// 不会回退到系统 PATH 里的 node。
+		basePath = withSystemPathFallback(basePath)
+		parts := runtimePathDirsFor(m.renv)
+		if v := m.selectedDshVersion(); v != "" {
+			parts = append(parts, versionBinDirFor(m.renv, v))
+		}
+		if basePath != "" {
+			parts = append(parts, basePath)
+		}
+		if len(parts) > 0 {
+			set("PATH=", strings.Join(parts, ":"))
+		}
 	}
 	// HOME 使用本应用的主目录（主目录不可切换，见 effectiveHome），默认为进程启动时的
 	// HOME（/var/apps/Harness/shares/Harness 的实际路径）。
@@ -1298,6 +1314,11 @@ func (m *DshManager) Start() error {
 	if err != nil {
 		return err
 	}
+	// 托管 Node.js 是运行 dsh 的唯一 node 来源：没装就明确拒绝，绝不回退系统 PATH。
+	nodeBin := managedNodeBinFor(m.renv)
+	if nodeBin == "" {
+		return uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+	}
 	// 启动前自愈：清掉持有者已不存在的 profile 写锁。上一次 dsh 被停掉/被杀死时，
 	// plugin-manager 可能来不及删除它的 `package.json.lock`，那份陈旧锁会让之后
 	// 所有插件操作白等 120 秒再失败（见 cleanStaleProfileLocks）。
@@ -1317,7 +1338,9 @@ func (m *DshManager) Start() error {
 	m.resetAuthProbe()
 	m.cancelAuthRepair()
 
-	cmd := exec.Command(bin, "web", "--no-open", "--port", fmt.Sprintf("%d", cfg.DshPort))
+	// 显式用托管 node 执行 dsh 的入口脚本：不依赖 PATH / shebang 解析 node，
+	// 彻底摆脱系统 node 环境。
+	cmd := exec.Command(nodeBin, bin, "web", "--no-open", "--port", fmt.Sprintf("%d", cfg.DshPort))
 	cmd.Dir = m.renv.TRIMAppDest
 	cmd.Env = m.buildEnv()
 	// 拦截 dsh 子进程的 stdout/stderr：既原样写到全局日志（dshLogWriter，
@@ -1702,7 +1725,11 @@ func (m *DshManager) runDshCmdTimeout(timeout time.Duration, args ...string) (st
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(bin, args...)
+	nodeBin := managedNodeBinFor(m.renv)
+	if nodeBin == "" {
+		return "", uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
+	}
+	cmd := exec.Command(nodeBin, append([]string{bin}, args...)...)
 	cmd.Env = m.buildEnv()
 	var out bytes.Buffer
 	cmd.Stdout = &out

@@ -258,10 +258,12 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `<数据目录>/terminal-sessions/` | 终端会话历史临时镜像（停止时整目录清除） |
 | `<数据目录>/backup/` | dsh 数据备份包（`dsh-data-*`，用户主动创建）；老版本自我更新遗留的 `pending/` 在启动时自动清理 |
 | `<数据目录>/server/<版本>/` | 每个已安装的 dsh 版本（`npm install --prefix` 装出来的目录，可用版本就在 `node_modules/.bin/dsh`） |
-| `<数据目录>/npm-cache/` | 控制台安装 dsh 版本时使用的 npm 缓存（取消下载会连同安装目录一起清除） |
+| `<数据目录>/npm-cache/` | 控制台安装 dsh 版本 / pnpm 时使用的 npm 缓存（取消下载会连同安装目录一起清除） |
+| `<数据目录>/runtime/node/<版本>/` | 托管 Node.js 运行时（26.x 官方 tarball，含自带 npm；控制台运行 dsh、安装版本、执行插件命令都只用它，不回退系统 PATH） |
+| `<数据目录>/runtime/pnpm/<pnpm版本>/` | 随 Node.js 一起安装的 pnpm（插件安装 / node-pty 校正使用） |
+| `<数据目录>/runtime/bin/pnpm` | pnpm 稳定软链（前置进 dsh 与终端 PATH） |
 
-**例外**：pnpm 目录不在数据目录下，仍由 `PNPM_HOME` 单独指定（dsh 进程与终端都
-按它设置环境变量）。
+**例外**：`PNPM_HOME` 仍由环境变量单独指定（dsh 进程与终端都按它设置环境变量）。
 
 dsh 进程还会拿到 **`DSH_AGENTS_HOME=$HOME/.agents`**（共享 agent 配置根：技能 /
 全局指令等跨 agent 工具共享的配置，见 `@deepseek-ai/dsh-home-paths` 的
@@ -278,13 +280,13 @@ dsh 进程还会拿到 **`DSH_AGENTS_HOME=$HOME/.agents`**（共享 agent 配置
 
 运行时配置（`config.json`）字段：`dshPort`、`proxyPort`、`proxyEnabled`、
 `proxyAddr`、`npmRegistry`、`authEnabled`、`password`、`authTTLHours`、`dshMemLimit`、
-`dshMemAuto`、`dshEnvEnabled`、`dshVersion`。其中 `dshVersion` 是
+`dshMemAuto`、`dshEnvEnabled`、`dshVersion`、`nodeVersion`。其中 `dshVersion` 是
 **当前选中的 dsh 版本**（即 `${TRIM_PKGVAR}/server/` 下的目录名，空 = 未安装），由概览页的
-版本列表写入，设置页不暴露；`npmRegistry` 是设置页「npm 镜像源」的取值（`aliyun` /
-`tencent` / `huawei` / `npmjs`，默认 `aliyun`），dsh 服务与两个受管插件的安装/更新/版本检测
-都只用它。控制台只使用平台通过环境变量（`PATH`）提供的 **node24**，
-不再检测或切换 node 版本（`nodeVersion` 配置项已移除）。旧配置里遗留的 `browserCompat`
-（已移除的「浏览器兼容模式」）现在只是一个未知字段，加载时被忽略。
+版本列表写入，设置页不暴露；`nodeVersion` 是**当前生效的托管 Node.js 版本**（运行时页管理，
+空 = 未安装），控制台所有 node/npm/pnpm/dsh 调用都只用这份托管运行时、不回退系统 PATH；
+`npmRegistry` 是设置页「npm 镜像源」的取值（`aliyun` / `tencent` / `huawei` / `npmjs`，
+默认 `aliyun`），dsh 服务与两个受管插件的安装/更新/版本检测都只用它。旧配置里遗留的
+`browserCompat`（已移除的「浏览器兼容模式」）现在只是一个未知字段，加载时被忽略。
 
 「加速设置」卡片有两项：
 
@@ -804,13 +806,13 @@ ${TRIM_PKGVAR}/server/<版本>/node_modules/.bin/dsh
 | 版本列表 | 镜像源的 packument（`/@deepseek-ai%2fdsh`），**隐藏 `0.2.0-rc.1` 之前的所有版本**（新版控制台锚定 0.2.0-rc.1 及更新版本；更早的 dsh 前端也不走文档相对路径，在控制台的子路径挂载下必然 404），并标注 `dist-tags`（latest / alpha / next…）。**「有更新」的红点/「最新版本」取列表里版本号最高的一版**，标签只作展示、不参与判定（`refreshDshStatus`）。**列表缓存到下一次刷新为止**：打开弹窗、切页面、状态轮询一律吃缓存（不联网），只有弹窗里的「刷新」、后台自动检测 / 手动「检查更新」以及设置页保存新镜像源后（会跑一次完整检测）会重拉（见下） |
 | 镜像源 | **设置页选中的那一个源**（默认阿里云）：阿里云 `registry.npmmirror.com` / 腾讯云 `mirrors.cloud.tencent.com/npm` / 华为云 `repo.huaweicloud.com/repository/npm` / 官方源 `registry.npmjs.org`；**只用所选源，不自动换源** |
 | 失败处理 | `npm install --fetch-timeout=5000 --fetch-retries=0`：任意一次 HTTP 请求 5 秒拿不到响应即失败；同一个源**不重试**，直接报错并提示去设置页切换镜像源 |
-| 安装命令 | `npm install --prefix <版本目录> @deepseek-ai/dsh@<版本> --save-exact --registry=<镜像源>`，用 `PATH` 中 node24 自带的 npm；缓存在 `<数据目录>/npm-cache`（不写用户的 HOME） |
+| 安装命令 | `npm install --prefix <版本目录> @deepseek-ai/dsh@<版本> --save-exact --registry=<镜像源>`，用**托管 Node.js** 自带的 npm（`<数据目录>/runtime/node/<版本>`，不回退系统 PATH）；缓存在 `<数据目录>/npm-cache`（不写用户的 HOME） |
 | 进度 | 逐行解析 `--loglevel=http` 的包获取行：阶段（下载 / 处理依赖包 / 校验）+「已获取 N 个包」+ 输出尾行。依赖总量 npm 不预先给出，因此**不显示假百分比**（不确定进度条） |
 | 取消 | 支持取消（**不支持暂停**）：终止整个 npm 进程组、**删除安装目录与 npm 下载缓存**，状态标记为「已取消」 |
 | 安装后 | 打上 fnOS 需要的**附件 fsync 补丁**（见下），再执行 `<版本>/node_modules/.bin/dsh -V` 校验版本号；校验不过则删掉该目录并报错（不自动换源） |
 | 切换 | 概览页版本列表里点「切换」→ 写 `config.json` 的 `dshVersion` → 停 dsh → 用该版本启动（`startDshCaptured` 重新换取会话凭据）。**切换前先过忙守卫**（正在装插件时拒绝） |
 | 删除 | 删除版本目录（磁盘占用约 500 MB / 版本）。**当前正在使用的版本不允许删除** |
-| 未安装 | 没有选中任何可用版本时：概览页版本行显示「未安装」，反代等待页显示「尚未安装 dsh 服务」并提示去概览页下载 + 切换（`boot.go` 的 `phaseNotInstalled`） |
+| 未安装 | 没有选中任何可用版本时：概览页版本行显示「未安装」，反代等待页显示「尚未安装 dsh 服务」并提示去概览页下载 + 切换（`boot.go` 的 `phaseNotInstalled`）；连托管 Node.js 都没装时等待页显示「尚未安装 Node.js 运行时」（`phaseNoNode`），控制台进入时也会 toast 提示先去「运行时」页面安装 |
 
 **停止维护的旧版本**（低于 `0.2.0-rc.1`）—— 列表里不展示、也不能下载或切换。但如果它
 **已经装在盘上**，会被标上「停止维护」单独补到列表**最底部**（`snapshot()` 里带 `Deprecated`

@@ -12,6 +12,7 @@ const route = useRoute()
 // 其余页面保持懒加载：设置/目录/插件/终端/日志都不会拖进首屏。
 const views: Record<string, Component> = {
   overview: OverviewView,
+  runtime: defineAsyncComponent(() => import('@/views/RuntimeView.vue')),
   settings: defineAsyncComponent(() => import('@/views/SettingsView.vue')),
   directory: defineAsyncComponent(() => import('@/views/DirectoriesView.vue')),
   plugins: defineAsyncComponent(() => import('@/views/PluginsView.vue')),

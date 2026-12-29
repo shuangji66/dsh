@@ -5,10 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
 )
 
@@ -37,60 +34,68 @@ func TestBytesToMB(t *testing.T) {
 	}
 }
 
-// nodeHeapLimitProbe 的输出必须是可解析的字节数（宿主机没有 node 时跳过）。
-func TestNodeHeapLimitProbeOutput(t *testing.T) {
-	out, err := exec.Command("node", "-e", nodeHeapLimitProbe).Output()
-	if err != nil {
-		t.Skipf("宿主机没有可用的 node: %v", err)
-	}
-	if _, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err != nil {
-		t.Fatalf("node 输出无法解析为字节数: %q (%v)", strings.TrimSpace(string(out)), err)
-	}
-}
-
-// detectNodeHeapLimitMB 的结果必须与直接运行 node 得到的一致，且二次调用走缓存。
-func TestDetectNodeHeapLimitMBMatchesNode(t *testing.T) {
-	out, err := exec.Command("node", "-e", nodeHeapLimitProbe).Output()
-	if err != nil {
-		t.Skipf("宿主机没有可用的 node: %v", err)
-	}
-	bytes, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
-	if err != nil {
-		t.Fatalf("node 输出无法解析为字节数: %q", strings.TrimSpace(string(out)))
-	}
-	want := bytesToMB(bytes)
+// detectNodeHeapLimitMB 只探测托管 Node.js（不再回退系统 PATH），结果按版本缓存。
+func TestDetectNodeHeapLimitMBUsesManagedNode(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg); resetNodeHeapCache() })
+	initConfig(&AppConfig{})
+	dataDir := t.TempDir()
+	t.Setenv("HARNESS_DATA_DIR", dataDir)
+	installFakeManagedNode(t, dataDir)
+	// 假 node 对 -e 输出 2147483648 字节 = 2048 MB。
 	for i := 0; i < 2; i++ {
-		if got := detectNodeHeapLimitMB(); got != want {
-			t.Fatalf("第 %d 次 detectNodeHeapLimitMB() = %d, want %d", i+1, got, want)
+		if got := detectNodeHeapLimitMB(); got != 2048 {
+			t.Fatalf("第 %d 次 detectNodeHeapLimitMB() = %d, want 2048", i+1, got)
 		}
 	}
 }
 
-// defaultDshMemLimit：已设置时原样保留；未设置（0）时用探测值兜底。
+// 没有托管 Node.js 时绝不能回退系统 PATH 里的 node：即便 PATH 里有 node，也返回 0。
+func TestDetectNodeHeapLimitMBDoesNotFallbackToSystemPath(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg); resetNodeHeapCache() })
+	initConfig(&AppConfig{})
+	t.Setenv("HARNESS_DATA_DIR", t.TempDir())
+	// 在 PATH 里放一个「看起来能用」的 node。
+	binDir := t.TempDir()
+	fakeNode := "#!/bin/sh\necho 4294967296\n"
+	if err := os.WriteFile(filepath.Join(binDir, "node"), []byte(fakeNode), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+	resetNodeHeapCache()
+	if got := detectNodeHeapLimitMB(); got != 0 {
+		t.Fatalf("未安装托管 Node.js 时 detectNodeHeapLimitMB() = %d, want 0（不得回退系统 PATH）", got)
+	}
+	if got := defaultDshMemLimit(0); got != 0 {
+		t.Fatalf("未安装托管 Node.js 时 defaultDshMemLimit(0) = %d, want 0", got)
+	}
+}
+
+// defaultDshMemLimit：已设置时原样保留；未设置（0）时用托管 node 的探测值兜底。
 func TestDefaultDshMemLimit(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg); resetNodeHeapCache() })
+	initConfig(&AppConfig{})
 	if got := defaultDshMemLimit(4096); got != 4096 {
 		t.Fatalf("已设置的内存限制被改写: %d", got)
 	}
-	got := defaultDshMemLimit(0)
-	if _, err := exec.LookPath("node"); err != nil {
-		if got != 0 {
-			t.Fatalf("没有 node 时 defaultDshMemLimit(0) = %d, want 0", got)
-		}
-		return
-	}
-	if want := detectNodeHeapLimitMB(); got != want || got <= 0 {
-		t.Fatalf("defaultDshMemLimit(0) = %d, want %d", got, want)
+	dataDir := t.TempDir()
+	t.Setenv("HARNESS_DATA_DIR", dataDir)
+	installFakeManagedNode(t, dataDir)
+	if got := defaultDshMemLimit(0); got != 2048 {
+		t.Fatalf("defaultDshMemLimit(0) = %d, want 2048", got)
 	}
 }
 
 // 设置接口必须下发 runtime.nodeHeapLimitMB（前端在「自动设置」打开时展示它）。
 func TestGetSettingsExposesNodeHeapLimitMB(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skipf("宿主机没有可用的 node: %v", err)
-	}
 	prev := GetConfig()
-	t.Cleanup(func() { initConfig(&prev) })
-	// 走真实的默认值路径：配置里没有 dshMemLimit，由 LoadConfig 按 node 堆上限补齐。
+	t.Cleanup(func() { initConfig(&prev); resetNodeHeapCache() })
+	dataDir := t.TempDir()
+	t.Setenv("HARNESS_DATA_DIR", dataDir)
+	installFakeManagedNode(t, dataDir)
+	// 走真实的默认值路径：配置里没有 dshMemLimit，由 LoadConfig 按托管 node 堆上限补齐。
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(cfgPath, []byte(`{"dshPort":13080}`), 0o644); err != nil {
 		t.Fatalf("写测试配置失败: %v", err)
@@ -119,28 +124,28 @@ func TestGetSettingsExposesNodeHeapLimitMB(t *testing.T) {
 		t.Fatalf("响应缺少 runtime.nodeHeapLimitMB: %s", rec.Body.String())
 	}
 	got, _ := raw.(float64)
-	want := detectNodeHeapLimitMB()
-	if int(got) != want || want <= 0 {
-		t.Fatalf("runtime.nodeHeapLimitMB = %v, want %d", raw, want)
+	if int(got) != 2048 {
+		t.Fatalf("runtime.nodeHeapLimitMB = %v, want 2048", raw)
 	}
-	// 配置里的内存限制同样是 node 的实际堆上限（不再是写死的 2048）。
-	if resp.Config.DshMemLimit != want {
-		t.Fatalf("config.dshMemLimit = %d, want %d", resp.Config.DshMemLimit, want)
+	if resp.Config.DshMemLimit != 2048 {
+		t.Fatalf("config.dshMemLimit = %d, want 2048", resp.Config.DshMemLimit)
 	}
 }
 
-// 旧配置缺 dshMemLimit 字段时，默认值取当前 node 的堆上限，而不是写死的 2048。
+// 旧配置缺 dshMemLimit 字段时，默认值取托管 node 的堆上限，而不是写死的 2048。
 func TestLoadConfigFillsMemLimitFromNode(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skipf("宿主机没有可用的 node: %v", err)
-	}
+	prev := GetConfig()
+	t.Cleanup(func() { initConfig(&prev); resetNodeHeapCache() })
+	dataDir := t.TempDir()
+	t.Setenv("HARNESS_DATA_DIR", dataDir)
+	installFakeManagedNode(t, dataDir)
 	path := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(path, []byte(`{"dshPort":13080}`), 0o644); err != nil {
 		t.Fatalf("写测试配置失败: %v", err)
 	}
 	cfg := LoadConfig(&RuntimeEnv{ConfigFile: path})
-	if want := detectNodeHeapLimitMB(); cfg.DshMemLimit != want {
-		t.Fatalf("缺 dshMemLimit 时 LoadConfig 得到 %d, want %d", cfg.DshMemLimit, want)
+	if cfg.DshMemLimit != 2048 {
+		t.Fatalf("缺 dshMemLimit 时 LoadConfig 得到 %d, want 2048", cfg.DshMemLimit)
 	}
 	// 已显式配置的值必须原样保留。
 	path2 := filepath.Join(t.TempDir(), "config.json")
@@ -197,5 +202,28 @@ func TestSaveSettingsRejectsTooLowMemLimit(t *testing.T) {
 	})
 	if code != http.StatusOK {
 		t.Fatalf("自动设置下的小值保存状态 = %d, want 200 (%v)", code, resp)
+	}
+}
+
+// 未安装托管 Node.js 且自动设置时，内存限制允许保持 0（不再以「必须大于 0」拒绝保存）。
+func TestSaveSettingsAllowsZeroMemLimitWhenNodeMissing(t *testing.T) {
+	prev := GetConfig()
+	t.Cleanup(func() { initConfig(&prev); resetNodeHeapCache() })
+	t.Setenv("HARNESS_DATA_DIR", t.TempDir())
+	cfg := defaultConfig()
+	cfg.DshPort = closedPort(t)
+	cfg.ProxyPort = closedPort(t)
+	cfg.DshMemAuto = true
+	cfg.DshMemLimit = 0
+	initConfig(&cfg)
+	m := &AdminMux{
+		renv: &RuntimeEnv{ConfigFile: filepath.Join(t.TempDir(), "config.json")},
+		dsh:  newTestDshManager(t.TempDir(), ""),
+		auth: NewAuth(),
+		boot: newBootState(),
+	}
+	code, resp := saveProxySettings(t, m, func(c *AppConfig) { c.DshMemAuto = true; c.DshMemLimit = 0 })
+	if code != http.StatusOK {
+		t.Fatalf("未安装 Node.js 时自动模式允许保存，实得 %d (%v)", code, resp)
 	}
 }

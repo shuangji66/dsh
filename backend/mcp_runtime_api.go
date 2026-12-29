@@ -31,8 +31,14 @@ import (
 const (
 	builtinRuntimeMcpRowID      = "mcp-server-harness-runtime"
 	builtinRuntimeMcpServerName = "harness-runtime"
+	builtinBrowserMcpRowID      = "mcp-server-harness-browser"
+	builtinBrowserMcpServerName = "harness-browser"
 	mcpRuntimeTokenFileName     = "mcp-runtime.token"
 )
+
+func isBuiltinMcpRowID(id string) bool {
+	return id == builtinRuntimeMcpRowID || id == builtinBrowserMcpRowID
+}
 
 // errMcpProfileNotReady 表示 dsh 的 web profile 还没生成（刚重置插件或首次启动），
 // 调用方应稍后重试注入内置行。
@@ -179,6 +185,20 @@ func (m *AdminMux) internalRuntimeListPayload() map[string]interface{} {
 			"required":  false,
 		})
 	}
+	browserStatus := m.browserRuntime().Status()
+	toolchain["browser"] = map[string]interface{}{
+		"installed":      browserStatus.Installed,
+		"version":        browserStatus.Version,
+		"kernel_version": browserStatus.KernelVersion,
+		"available":      browserStatus.Available,
+		"problem":        browserStatus.Problem,
+	}
+	builtin = append(builtin, map[string]interface{}{
+		"id":        "browser",
+		"version":   browserStatus.Version,
+		"installed": browserStatus.Installed,
+		"required":  false,
+	})
 	toolchain["npm_registry"] = selectedNpmMirror().URL
 	return map[string]interface{}{
 		"builtin":   builtin,
@@ -228,7 +248,7 @@ func selfExecutablePath() (string, error) {
 	return filepath.Abs(exe)
 }
 
-func builtinRuntimeMcpConfigMap(renv *RuntimeEnv) (map[string]interface{}, error) {
+func builtinMcpConfigMap(renv *RuntimeEnv, serverName, arg string, withAdminSock bool) (map[string]interface{}, error) {
 	exe, err := selfExecutablePath()
 	if err != nil {
 		return nil, err
@@ -242,20 +262,25 @@ func builtinRuntimeMcpConfigMap(renv *RuntimeEnv) (map[string]interface{}, error
 	if dataDir == "" {
 		return nil, errors.New("data directory is unknown")
 	}
-	adminSock := ""
-	if renv != nil {
-		adminSock = renv.AdminSock
+	env := map[string]interface{}{"HARNESS_DATA_DIR": dataDir}
+	if withAdminSock {
+		adminSock := ""
+		if renv != nil {
+			adminSock = renv.AdminSock
+		}
+		env["HARNESS_ADMIN_SOCK"] = adminSock
 	}
 	return map[string]interface{}{
-		"serverName": builtinRuntimeMcpServerName,
+		"serverName": serverName,
 		"transport":  "stdio",
 		"command":    exe,
-		"args":       []interface{}{"mcp-runtime"},
-		"env": map[string]interface{}{
-			"HARNESS_DATA_DIR":   dataDir,
-			"HARNESS_ADMIN_SOCK": adminSock,
-		},
+		"args":       []interface{}{arg},
+		"env":        env,
 	}, nil
+}
+
+func builtinRuntimeMcpConfigMap(renv *RuntimeEnv) (map[string]interface{}, error) {
+	return builtinMcpConfigMap(renv, builtinRuntimeMcpServerName, "mcp-runtime", true)
 }
 
 func builtinRuntimeMcpConfigNode(cfg map[string]interface{}) (*yaml.Node, error) {
@@ -286,10 +311,13 @@ func builtinRuntimeMcpConfigNode(cfg map[string]interface{}) (*yaml.Node, error)
 	return node, nil
 }
 
-// ensureBuiltinRuntimeMcp 确保 profile patch 里有内置运行时 MCP 行；内容与当前
+// ensureBuiltinMcpRow 确保 profile patch 里有指定的内置 MCP 行；内容与当前
 // harness 路径/数据目录一致时不动文件。dsh 的 web profile 还没生成时返回
 // errMcpProfileNotReady，由调用方稍后重试。
-func ensureBuiltinRuntimeMcp(renv *RuntimeEnv) error {
+//
+// defaultDisabled=true 时，仅在首次创建、且没有任何启停覆盖项时写一条
+// disabled: true（默认关闭）；之后不再改用户的启停选择。
+func ensureBuiltinMcpRow(renv *RuntimeEnv, rowID string, desired map[string]interface{}, defaultDisabled bool, label string) error {
 	_, profilePatch, homePatch, _, ok := mcpPathsFor(renv)
 	if !ok {
 		return nil
@@ -299,10 +327,6 @@ func ensureBuiltinRuntimeMcp(renv *RuntimeEnv) error {
 		if os.IsNotExist(err) {
 			return errMcpProfileNotReady
 		}
-		return err
-	}
-	desired, err := builtinRuntimeMcpConfigMap(renv)
-	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(homePatch), 0o755); err != nil {
@@ -328,20 +352,23 @@ func ensureBuiltinRuntimeMcp(renv *RuntimeEnv) error {
 		return err
 	}
 	hidx := mcpIndexPatch(home)
-	if hidx.inserts[builtinRuntimeMcpRowID] != nil {
+	if hidx.inserts[rowID] != nil {
 		// home patch 自己声明了同名行（优先级更高），不覆盖。
 		return nil
 	}
 	pidx := mcpIndexPatch(profile)
-	row := pidx.inserts[builtinRuntimeMcpRowID]
+	row := pidx.inserts[rowID]
 	changed := false
 	if row == nil {
 		cfgNode, err := builtinRuntimeMcpConfigNode(desired)
 		if err != nil {
 			return err
 		}
-		mcpAppendInsertRow(profile.seq, builtinRuntimeMcpRowID, cfgNode)
+		mcpAppendInsertRow(profile.seq, rowID, cfgNode)
 		changed = true
+		if defaultDisabled && mcpFindOverrideItem(profile.seq, rowID) == nil {
+			mcpAppendOverride(profile.seq, rowID, true)
+		}
 	} else {
 		existingNode := yamlMapGet(row, "config")
 		existing, decodeErr := yamlMapToGo(existingNode)
@@ -364,14 +391,39 @@ func ensureBuiltinRuntimeMcp(renv *RuntimeEnv) error {
 	if err := writeFileAtomicMode(profile.path, data, profile.mode); err != nil {
 		return err
 	}
-	logInfo("mcp: ensured builtin runtime server row")
+	logInfo("mcp: ensured builtin %s server row", label)
 	return nil
 }
 
-func waitAndEnsureBuiltinRuntimeMcp(renv *RuntimeEnv) {
+// ensureBuiltinRuntimeMcp 确保 profile patch 里有内置运行时 MCP 行。
+func ensureBuiltinRuntimeMcp(renv *RuntimeEnv) error {
+	desired, err := builtinRuntimeMcpConfigMap(renv)
+	if err != nil {
+		return err
+	}
+	return ensureBuiltinMcpRow(renv, builtinRuntimeMcpRowID, desired, false, "runtime")
+}
+
+// ensureBuiltinBrowserMcp 确保 profile patch 里有内置浏览器 MCP 行（首次创建默认关闭）。
+func ensureBuiltinBrowserMcp(renv *RuntimeEnv) error {
+	desired, err := builtinMcpConfigMap(renv, builtinBrowserMcpServerName, "mcp-browser", false)
+	if err != nil {
+		return err
+	}
+	return ensureBuiltinMcpRow(renv, builtinBrowserMcpRowID, desired, true, "browser")
+}
+
+func ensureBuiltinMcpRows(renv *RuntimeEnv) error {
+	if err := ensureBuiltinRuntimeMcp(renv); err != nil {
+		return err
+	}
+	return ensureBuiltinBrowserMcp(renv)
+}
+
+func waitAndEnsureBuiltinMcpRows(renv *RuntimeEnv) {
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		err := ensureBuiltinRuntimeMcp(renv)
+		err := ensureBuiltinMcpRows(renv)
 		if err == nil {
 			return
 		}

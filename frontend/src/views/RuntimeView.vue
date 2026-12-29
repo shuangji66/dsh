@@ -13,7 +13,7 @@ import { icons } from '@/utils/icons'
 
 const router = useRouter()
 const store = useRuntimeStore()
-const { node, tools, auth, loading, checking, busy, toolsBusy } = storeToRefs(store)
+const { node, browser, tools, auth, loading, checking, busy, toolsBusy, browserBusy } = storeToRefs(store)
 const toast = useToastStore()
 const { t } = useI18n()
 const terminalEnabled = __TERMINAL_ENABLED__
@@ -116,8 +116,9 @@ async function confirmDeleteCustom() {
 }
 
 const jobRunning = computed(() => node.value?.job?.running === true)
+const browserRunning = computed(() => browser.value?.job?.running === true)
 const toolsRunning = computed(() => tools.value.some((x) => x.job?.running === true))
-const anyJobRunning = computed(() => jobRunning.value || toolsRunning.value)
+const anyJobRunning = computed(() => jobRunning.value || toolsRunning.value || browserRunning.value)
 const otherVersions = computed(() => (node.value?.versions || []).filter((v) => !v.active))
 
 const TOOL_NAME_KEYS: Record<string, I18nKey> = {
@@ -191,6 +192,7 @@ function syncPoll() {
       pollTimer = setInterval(() => {
         store.load(false)
         store.loadTools(false)
+        store.loadBrowser(false)
       }, 1000)
     }
   } else {
@@ -250,20 +252,53 @@ async function notifyToolJob(tool: OptionalToolStatus) {
   }
 }
 
+// 内置浏览器删除确认
+const browserDeleteVisible = ref(false)
+function askDeleteBrowser() {
+  browserDeleteVisible.value = true
+}
+async function confirmDeleteBrowser() {
+  await store.deleteBrowser()
+}
+
+let browserNotifiedSeq = 0
+async function notifyBrowserJob() {
+  if (!jobNotificationsReady) return
+  const job = browser.value?.job
+  if (!job || job.running) return
+  const seq = job.seq || 0
+  if (seq <= browserNotifiedSeq) return
+  browserNotifiedSeq = seq
+  if (job.phase === 'done') {
+    const fallback = t('msg_browser_done', { version: job.version || '' })
+    toast.show(uiText(job.message, job.messageRef, fallback), 'success', 5000)
+  } else if (job.phase === 'error') {
+    toast.show(uiText(job.error, job.errorRef, t('runtime_job_failed')), 'error', 6000)
+  } else if (job.cancelled) {
+    toast.show(t('runtime_job_cancelled'), 'info')
+  }
+}
+
 // 顶栏「检查更新」：汇总节点与可选工具的结果，简单 toast 一下。
 async function onCheckClick() {
-  const [okNode, okTools] = await Promise.all([store.check(true), store.checkTools(true)])
+  const [okNode, okTools, okBrowser] = await Promise.all([
+    store.check(true),
+    store.checkTools(true),
+    store.checkBrowser(true)
+  ])
   const parts: string[] = []
   const n = node.value
   if (n?.updateAvailable && n.latest) parts.push('Node.js v' + n.latest)
   for (const tool of tools.value) {
     if (tool.updateAvailable && tool.latest) parts.push(`${toolName(tool.tool)} v${tool.latest}`)
   }
+  const b = browser.value
+  if (b?.updateAvailable && b.latest) parts.push(`${t('runtime_browser_name')} v${b.latest}`)
   if (parts.length > 0) {
     toast.show(t('runtime_updates_found', { list: parts.join(', ') }), 'info', 5000)
     return
   }
-  const failed = !okNode || !okTools || tools.value.some((x) => !!x.checkError)
+  const failed = !okNode || !okTools || !okBrowser || tools.value.some((x) => !!x.checkError) || !!browser.value?.checkError
   if (failed) {
     toast.show(t('runtime_check_failed'), 'error', 5000)
     return
@@ -286,22 +321,31 @@ watch(
   },
   { deep: true }
 )
+watch(
+  () => browser.value?.job,
+  () => {
+    notifyBrowserJob()
+  },
+  { deep: true }
+)
 
 onMounted(async () => {
   // 登录态探测要起 gh/glab 子进程，不阻塞任务通知的初始化与轮询。
   void store.loadAuth()
-  await Promise.all([store.load(true), store.loadTools(true), loadCustom(true)])
+  await Promise.all([store.load(true), store.loadTools(true), store.loadBrowser(true), loadCustom(true)])
   const initial = node.value?.job
   lastNotifiedSeq = initial && !initial.running ? initial.seq || 0 : 0
+  const initialBrowser = browser.value?.job
+  browserNotifiedSeq = initialBrowser && !initialBrowser.running ? initialBrowser.seq || 0 : 0
   for (const tool of tools.value) {
     const j = tool.job
     toolNotifiedSeq[tool.tool] = j && !j.running ? j.seq || 0 : 0
   }
   jobNotificationsReady = true
   syncPoll()
-  // 进页面静默查一次最新版本（失败只体现在 checkError 文案里，不弹 toast）。
-  store.check(true)
-  store.checkTools(true)
+  // 进页面只读缓存状态，不联网检查更新：Node / gh / glab / Python / Playwright 的
+  // 检查都要打镜像源或 GitHub，每次切到运行时页都查一遍既慢又浪费额度。
+  // 需要最新版本时由用户点顶栏「检查更新」（onCheckClick）。
 })
 
 onBeforeUnmount(stopPoll)
@@ -313,7 +357,7 @@ onBeforeUnmount(stopPoll)
       <button
         class="g-btn-secondary h-8 px-3 text-xs"
         :disabled="loading || checking || anyJobRunning"
-        @click="store.load(true); store.loadTools(true); store.loadAuth(); loadCustom(true)"
+        @click="store.load(true); store.loadTools(true); store.loadBrowser(true); store.loadAuth(); loadCustom(true)"
       >{{ t('runtime_refresh') }}</button>
       <button
         class="g-btn-secondary h-8 px-3 text-xs"
@@ -447,6 +491,87 @@ onBeforeUnmount(stopPoll)
             >{{ t('runtime_delete') }}</button>
           </li>
         </ul>
+      </div>
+    </section>
+
+    <!-- 可选：内置浏览器 -->
+    <section class="g-card p-5 mt-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 class="font-display text-base font-semibold text-ink dark:text-white">{{ t('runtime_browser_name') }}</h3>
+          <span class="text-xs font-medium px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]">{{ t('runtime_optional') }}</span>
+          <span
+            v-if="browser"
+            class="text-xs font-medium px-1.5 py-0.5 rounded"
+            :class="browser.installed
+              ? 'bg-success/10 text-success-ink dark:text-[#34D399]'
+              : 'bg-black/5 dark:bg-white/10 text-ink-soft dark:text-[#A6A6AD]'"
+          >{{ browser.installed ? t('runtime_status_installed') : t('runtime_status_not_installed') }}</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="browser && !browser.installed"
+            class="g-btn-primary !h-9 !text-sm"
+            :disabled="!browser.supported || browserRunning || browserBusy"
+            @click="store.installBrowser()"
+          >{{ t('runtime_install_tool') }}</button>
+          <button
+            v-else-if="browser && browser.updateAvailable"
+            class="g-btn-primary !h-9 !text-sm"
+            :disabled="!browser.supported || browserRunning || browserBusy"
+            @click="store.updateBrowser()"
+          >{{ t('runtime_update_to', { version: browser.latest || '' }) }}</button>
+          <button
+            v-if="browser && browser.installed"
+            class="g-btn-danger h-8 px-3 text-xs"
+            :disabled="browserRunning || browserBusy"
+            @click="askDeleteBrowser()"
+          >{{ t('runtime_uninstall') }}</button>
+        </div>
+      </div>
+
+      <div v-if="browser && !browser.supported" class="mt-3 rounded-lg px-3 py-2 text-xs bg-danger/10 border border-danger/30 text-danger-ink">
+        {{ t('runtime_browser_not_supported') }}
+      </div>
+      <p class="mt-2 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed">{{ t('runtime_browser_hint') }}</p>
+
+      <p v-if="browser && browser.installed" class="mt-2 text-sm text-ink-soft dark:text-[#A6A6AD]">
+        <span class="font-mono text-ink dark:text-white">Playwright v{{ browser.version }}</span>
+        <template v-if="browser.kernelVersion"> · <span class="font-mono">Chromium {{ browser.kernelVersion }}</span></template>
+        <span v-if="browser.sizeBytes"> · {{ formatBytes(browser.sizeBytes) }}</span>
+        <span v-if="browser.latest && !browser.updateAvailable"> · {{ t('runtime_up_to_date') }}</span>
+        <span v-else-if="browser.updateAvailable && browser.latest" class="text-warning-ink dark:text-[#FBBF24]">
+          · {{ t('runtime_update_available') }} v{{ browser.latest }}
+        </span>
+      </p>
+      <div
+        v-if="browser && browser.installed && !browser.available && browser.problem"
+        class="mt-2 rounded-lg px-3 py-2 text-xs bg-danger/10 border border-danger/30 text-danger-ink break-words select-text"
+      >{{ browser.problem }}</div>
+      <div v-if="browser?.checkError" class="mt-2 text-xs text-danger-ink break-words select-text">{{ browser.checkError }}</div>
+
+      <div v-if="browser?.job && browser.job.running" class="mt-4 rounded-lg border border-line dark:border-[#2A2A32] p-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="text-sm text-ink dark:text-white">{{ uiText(browser.job.message, browser.job.messageRef) }}</div>
+          <button
+            class="g-btn-danger h-8 px-3 text-xs flex-shrink-0"
+            :disabled="browserBusy"
+            @click="store.cancelBrowser()"
+          >{{ t('runtime_cancel') }}</button>
+        </div>
+        <div class="mt-2 h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+          <div class="h-full rounded-full bg-brand progress-indeterminate"></div>
+        </div>
+      </div>
+      <div
+        v-if="browser?.job && !browser.job.running && (browser.job.phase === 'error' || browser.job.cancelled)"
+        class="mt-4 rounded-lg px-3 py-2 text-xs break-words select-text"
+        :class="browser.job.phase === 'error'
+          ? 'bg-danger/10 dark:bg-[#EF4444]/10 border border-danger/30 dark:border-[#EF4444]/30 text-danger-ink'
+          : 'bg-black/5 dark:bg-white/5 border border-line dark:border-[#2A2A32] text-ink-soft dark:text-[#A6A6AD]'"
+      >
+        <template v-if="browser.job.phase === 'error'">{{ uiText(browser.job.error, browser.job.errorRef, t('runtime_job_failed')) }}</template>
+        <template v-else>{{ t('runtime_job_cancelled') }}</template>
       </div>
     </section>
 
@@ -603,6 +728,17 @@ onBeforeUnmount(stopPoll)
         </section>
       </div>
     </template>
+
+    <ConfirmDialog
+      v-model:visible="browserDeleteVisible"
+      :title="t('runtime_browser_delete_confirm_title')"
+      :message="t('runtime_browser_delete_confirm_msg')"
+      :confirm-text="t('runtime_uninstall')"
+      :cancel-text="t('confirm_cancel')"
+      :confirm-loading="browserBusy"
+      danger
+      @confirm="confirmDeleteBrowser"
+    />
 
     <ConfirmDialog
       v-model:visible="customDeleteVisible"

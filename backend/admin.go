@@ -55,6 +55,9 @@ type AdminMux struct {
 	// customRT 管理模型通过内置 MCP 注册的自定义命令行运行时。
 	customRTMu sync.Mutex
 	customRT   *CustomRuntimeManager
+	// browserRT 管理内置浏览器运行时（可选，默认不安装）。
+	browserRTMu sync.Mutex
+	browserRT   *BrowserRuntimeManager
 }
 
 // newAdminMux wires the admin SPA mux onto the unix socket. crypt 可以为 nil，
@@ -1036,7 +1039,7 @@ func (m *AdminMux) handleResetPlugins(w http.ResponseWriter, r *http.Request) {
 		}
 		// profiles 已被删掉，dsh 重启后会重新生成 web profile；等它就绪后把控制台
 		// 内置的运行时 MCP 行补回去（HMR 会自动加载）。
-		go waitAndEnsureBuiltinRuntimeMcp(m.renv)
+		go waitAndEnsureBuiltinMcpRows(m.renv)
 		if perr := m.patchNodePty(); perr != nil {
 			logWarn("[node-pty] auto-patch after reset failed: %v", perr)
 		}
@@ -1368,6 +1371,19 @@ func (m *AdminMux) buildHandler() http.Handler {
 			m.handleMcpToggle(w, r)
 		case p == "/api/mcp/delete" && r.Method == http.MethodPost:
 			m.handleMcpDelete(w, r)
+		// 内置浏览器运行时（可选，默认不安装；浏览器内置 MCP 依赖它）
+		case p == "/api/runtime/browser" && r.Method == http.MethodGet:
+			m.handleBrowserRuntimeStatus(w, r)
+		case p == "/api/runtime/browser/check" && r.Method == http.MethodPost:
+			m.handleBrowserRuntimeCheck(w, r)
+		case p == "/api/runtime/browser/install" && r.Method == http.MethodPost:
+			m.handleBrowserRuntimeInstall(w, r)
+		case p == "/api/runtime/browser/update" && r.Method == http.MethodPost:
+			m.handleBrowserRuntimeUpdate(w, r)
+		case p == "/api/runtime/browser/cancel" && r.Method == http.MethodPost:
+			m.handleBrowserRuntimeCancel(w, r)
+		case p == "/api/runtime/browser/delete" && r.Method == http.MethodPost:
+			m.handleBrowserRuntimeDelete(w, r)
 		// 自定义运行时（内置 MCP runtime_register 注册，运行时页查看/删除）
 		case p == "/api/runtime/custom" && r.Method == http.MethodGet:
 			m.handleCustomRuntimeList(w, r)

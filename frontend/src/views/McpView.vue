@@ -267,7 +267,7 @@ const hasServers = computed(() => servers.value.length > 0)
             <p
               v-if="s.builtin"
               class="mt-2 text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed"
-            >{{ t('mcp_builtin_runtime_desc') }}</p>
+            >{{ s.name === 'harness-browser' ? t('mcp_builtin_browser_desc') : t('mcp_builtin_runtime_desc') }}</p>
             <p
               v-else
               class="mt-2 font-mono text-xs text-ink-soft dark:text-[#A6A6AD] break-all select-text"

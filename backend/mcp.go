@@ -931,7 +931,7 @@ func mcpBuildState(profile, home *mcpPatchFile, refs map[string]string) (*mcpSta
 				}
 			}
 		}
-		if id == builtinRuntimeMcpRowID {
+		if isBuiltinMcpRowID(id) {
 			view.Builtin = true
 			view.Editable = false
 			view.Removable = false

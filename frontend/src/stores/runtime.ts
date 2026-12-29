@@ -1,12 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api, type NodeRuntimeStatus, type OptionalToolStatus, type ToolAuthStatus } from '@/serverapi'
+import { api, type BrowserRuntimeStatus, type NodeRuntimeStatus, type OptionalToolStatus, type ToolAuthStatus } from '@/serverapi'
 import { useToastStore } from '@/stores/toast'
 import { uiErrText, useI18n } from '@/composables/useI18n'
 
 // 运行时页的状态（托管 Node.js）。页面与 App.vue 的「未安装提醒」共用这一份。
 export const useRuntimeStore = defineStore('runtime', () => {
   const node = ref<NodeRuntimeStatus | null>(null)
+  const browser = ref<BrowserRuntimeStatus | null>(null)
+  const browserBusy = ref(false)
   const tools = ref<OptionalToolStatus[]>([])
   const auth = ref<Record<string, ToolAuthStatus>>({})
   const loading = ref(false)
@@ -213,8 +215,89 @@ export const useRuntimeStore = defineStore('runtime', () => {
     }
   }
 
+  // --- 内置浏览器运行时（可选，默认不安装） ---
+  async function loadBrowser(showError = false): Promise<boolean> {
+    try {
+      const r = await api.browserRuntime()
+      browser.value = r.browser
+      return true
+    } catch (e) {
+      if (showError) toast.show(uiErrText(e, t('runtime_load_failed')), 'error')
+      return false
+    }
+  }
+
+  async function checkBrowser(silent = false): Promise<boolean> {
+    try {
+      const r = await api.checkBrowserRuntime()
+      browser.value = r.browser
+      return true
+    } catch (e) {
+      if (!silent) toast.show(uiErrText(e, t('runtime_check_failed')), 'error')
+      return false
+    }
+  }
+
+  async function installBrowser(): Promise<boolean> {
+    browserBusy.value = true
+    try {
+      const r = await api.installBrowserRuntime()
+      browser.value = r.browser
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      browserBusy.value = false
+    }
+  }
+
+  async function updateBrowser(): Promise<boolean> {
+    browserBusy.value = true
+    try {
+      const r = await api.updateBrowserRuntime()
+      browser.value = r.browser
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      browserBusy.value = false
+    }
+  }
+
+  async function cancelBrowser(): Promise<boolean> {
+    browserBusy.value = true
+    try {
+      const r = await api.cancelBrowserRuntime()
+      browser.value = r.browser
+      return r.cancelled
+    } catch (e) {
+      toast.show(uiErrText(e, t('common_op_failed')), 'error')
+      return false
+    } finally {
+      browserBusy.value = false
+    }
+  }
+
+  async function deleteBrowser(): Promise<boolean> {
+    browserBusy.value = true
+    try {
+      const r = await api.deleteBrowserRuntime()
+      browser.value = r.browser
+      return true
+    } catch (e) {
+      toast.show(uiErrText(e, t('runtime_delete_failed')), 'error')
+      return false
+    } finally {
+      browserBusy.value = false
+    }
+  }
+
   return {
     node,
+    browser,
+    browserBusy,
     tools,
     auth,
     loading,
@@ -228,6 +311,12 @@ export const useRuntimeStore = defineStore('runtime', () => {
     update,
     cancel,
     removeVersion,
+    loadBrowser,
+    checkBrowser,
+    installBrowser,
+    updateBrowser,
+    cancelBrowser,
+    deleteBrowser,
     loadTools,
     loadAuth,
     loginWithToken,

@@ -161,7 +161,7 @@ func mcpRuntimeToolDefs() []map[string]any {
 	return []map[string]any{
 		{
 			"name": "runtime_list",
-			"description": "列出运行时状态（只读）：内置托管运行时（Node.js / Python / gh / glab）的安装状态、版本与绝对路径，" +
+			"description": "列出运行时状态（只读）：内置托管运行时（Node.js / Python / gh / glab / 内置浏览器）的安装状态、版本与绝对路径，" +
 				"npm 镜像地址，以及已注册的自定义命令行运行时（版本、说明、来源、命令绝对路径）。装第三方命令行工具前先调它查重并确认底座可用。",
 			"inputSchema": map[string]any{
 				"type":                 "object",

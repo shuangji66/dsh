@@ -224,6 +224,22 @@ export interface CustomRuntimeView {
   size_bytes?: number
 }
 
+export interface BrowserRuntimeStatus {
+  supported: boolean
+  installed: boolean
+  version: string
+  kernelVersion?: string
+  kernelBuild?: string
+  available: boolean
+  problem?: string
+  sizeBytes?: number
+  latest?: string
+  updateAvailable: boolean
+  checkError?: string
+  job?: NodeInstallJob
+  root?: string
+}
+
 export interface DshStatus {
   running: boolean
   pid: number
@@ -695,6 +711,27 @@ export const api = {
     request<McpListResponse>('/api/mcp/delete', {
       method: 'POST',
       body: JSON.stringify({ id, revision })
+    }),
+  browserRuntime: () => request<{ ok: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser'),
+  checkBrowserRuntime: () =>
+    request<{ ok: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser/check', {
+      method: 'POST'
+    }),
+  installBrowserRuntime: () =>
+    request<{ ok: boolean; started: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser/install', {
+      method: 'POST'
+    }),
+  updateBrowserRuntime: () =>
+    request<{ ok: boolean; started: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser/update', {
+      method: 'POST'
+    }),
+  cancelBrowserRuntime: () =>
+    request<{ ok: boolean; cancelled: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser/cancel', {
+      method: 'POST'
+    }),
+  deleteBrowserRuntime: () =>
+    request<{ ok: boolean; deleted: boolean; browser: BrowserRuntimeStatus }>('/api/runtime/browser/delete', {
+      method: 'POST'
     }),
   customRuntimes: () =>
     request<{ ok: boolean; custom: CustomRuntimeView[]; binDir?: string }>('/api/runtime/custom'),

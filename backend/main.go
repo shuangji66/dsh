@@ -89,6 +89,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp-runtime" {
 		os.Exit(runMcpRuntime())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "mcp-browser" {
+		renv := loadRuntimeEnv()
+		os.Exit(runMCPBrowser(&renv))
+	}
 
 	renv := loadRuntimeEnv()
 
@@ -198,11 +202,11 @@ func main() {
 	}
 	// 内置运行时 MCP 行：dsh profile 就绪时立即写入，否则（首次安装/刚重置插件）
 	// 后台等 profile 生成后再写，dsh 的 HMR 会自动加载它。
-	if err := ensureBuiltinRuntimeMcp(&renv); err != nil {
+	if err := ensureBuiltinMcpRows(&renv); err != nil {
 		if errors.Is(err, errMcpProfileNotReady) {
-			go waitAndEnsureBuiltinRuntimeMcp(&renv)
+			go waitAndEnsureBuiltinMcpRows(&renv)
 		} else {
-			logWarn("[mcp-runtime] failed to ensure builtin MCP server row: %v", err)
+			logWarn("[mcp] failed to ensure builtin MCP server rows: %v", err)
 		}
 	}
 

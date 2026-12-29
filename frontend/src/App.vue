@@ -55,11 +55,11 @@ function notifyMissingRuntime() {
 // 模板里 icons[item.icon] 才能被 vue-tsc 正确推导（否则 icon 退化为 string）。
 const allNav = [
   { name: 'overview', labelKey: 'nav_overview', icon: 'overview' },
-  { name: 'runtime', labelKey: 'nav_runtime', icon: 'runtime' },
-  { name: 'mcp', labelKey: 'nav_mcp', icon: 'mcp' },
   { name: 'settings', labelKey: 'nav_settings', icon: 'settings' },
+  { name: 'runtime', labelKey: 'nav_runtime', icon: 'runtime' },
   { name: 'directory', labelKey: 'nav_directory', icon: 'folder' },
   { name: 'plugins', labelKey: 'nav_plugins', icon: 'plugin' },
+  { name: 'mcp', labelKey: 'nav_mcp', icon: 'mcp' },
   { name: 'terminal', labelKey: 'nav_terminal', icon: 'terminal' },
   { name: 'logs', labelKey: 'nav_logs', icon: 'logs' }
 ] as const
@@ -266,18 +266,18 @@ onMounted(() => {
     </aside>
 
     <!-- ===== 移动端：底部导航栏 (小于 md) =====
-         每项是「图标 + 下方标签」的竖排：标签固定 12px（text-xs），24px 图标 + 2px 间隙
-         + 16px 行高 = 42px，48px 按钮内仍有余量 —— 加标签**不需要**抬高底栏，也就不会
-         牵动 main / 终端页那条 `100dvh - var(--bottom-nav-h)` 算式。
+         每项是「图标 + 下方标签」的竖排：标签 11px（text-[11px]），20px 图标 + 2px 间隙
+         + 15px 行高 ≈ 37px，48px 按钮内仍有余量 —— 加标签**不需要**抬高底栏，也就不会
+         牵动 main / 终端页那条 `100dvh - var(--bottom-nav-h)` 算式。图标与标签比桌面侧栏
+         略小一档，让 8 项在 320px 窄屏上也能各占一格、不被省略号截断。
          box-sizing: border-box 下 padding-bottom 由安全区吃掉，内容仍居中在安全区之上；
          左右安全区（横屏刘海）一并留出，避免图标贴边或被遮挡。
-         **宽度用 flex-auto**（不再固定 w-12）：按钮先按内容占位、余量再均分，12px 的
-         英文标签才挤得进 —— 六项文字合计 292px，加 5×4px gap 与左右各 4px 内边距正好
-         320px，等于最窄的机型；375px 上每项还能再分到 ~9px 的余量。标签上的
-         `tracking-tight`（0.025em）就是用字距换这几十像素的，字号仍是 12px。
+         **宽度用 flex-auto**（不再固定 w-12）：按钮先按内容占位、余量再均分。8 项时
+         最窄的 320px 机型每项只剩约 36px，因此标签压到 11px + `tracking-tight`（0.025em），
+         图标同步缩到 20px，全名在中文下仍能放下；375px 上每项还能再分到 ~10px 的余量。
          万一某平台字体更宽，`min-w-0` + `truncate` 让超出的那一项以省略号收尾，全名
          仍在 `title` / `aria-label` 上。
-         间距 gap-1（sm 以上 18px）：再压到 2px 以内六个标签会连成一串，反而更难读。
+         间距 gap-1（sm 以上 18px）：再压到 2px 以内八个标签会连成一串，反而更难读。
          bottom 恒为 0：底栏必须稳稳贴底 —— 拖动页面时地址栏伸缩会让视口高度变化，
          一旦拿视口量当偏移量，底栏就会上下乱窜。键盘弹起时整条底栏由 style.css 的
          html[data-kb] 规则隐去，终端页改为贴合键盘（功能键栏落在键盘顶边）。 -->
@@ -288,8 +288,8 @@ onMounted(() => {
         class="flex flex-auto min-w-0 h-12 flex-col items-center justify-center gap-0.5 rounded-lg transition-all duration-200 active:scale-90 cursor-pointer"
         :class="current === item.name ? 'text-brand scale-105' : 'text-ink-soft dark:text-[#A6A6AD] hover:bg-black/5 dark:hover:bg-white/5'"
         :title="t(item.labelKey)" :aria-label="t(item.labelKey)">
-        <span class="w-6 h-6 inline-block shrink-0" v-html="icons[item.icon]"></span>
-        <span class="w-full text-center text-xs tracking-tight truncate">{{ t(item.labelKey) }}</span>
+        <span class="w-5 h-5 inline-block shrink-0" v-html="icons[item.icon]"></span>
+        <span class="w-full text-center text-[11px] leading-tight tracking-tight truncate">{{ t(item.labelKey) }}</span>
       </button>
     </nav>
 

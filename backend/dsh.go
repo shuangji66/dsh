@@ -1602,6 +1602,8 @@ func (m *DshManager) profileLockCandidates() []string {
 		// 设置与凭据文件的写锁（dsh-settings-file / dsh-credentials-local）
 		filepath.Join(dshHome, "settings.yaml.lock"),
 		filepath.Join(dshHome, ".credentials.yaml.lock"),
+		// home patch 的写锁（dsh-config-editor 写 $DSH_HOME/cordis.patch.yml 时拿它）
+		filepath.Join(dshHome, "cordis.patch.yml.lock"),
 	}
 }
 

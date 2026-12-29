@@ -13,6 +13,7 @@ const route = useRoute()
 const views: Record<string, Component> = {
   overview: OverviewView,
   runtime: defineAsyncComponent(() => import('@/views/RuntimeView.vue')),
+  mcp: defineAsyncComponent(() => import('@/views/McpView.vue')),
   settings: defineAsyncComponent(() => import('@/views/SettingsView.vue')),
   directory: defineAsyncComponent(() => import('@/views/DirectoriesView.vue')),
   plugins: defineAsyncComponent(() => import('@/views/PluginsView.vue')),

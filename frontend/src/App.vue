@@ -56,6 +56,7 @@ function notifyMissingRuntime() {
 const allNav = [
   { name: 'overview', labelKey: 'nav_overview', icon: 'overview' },
   { name: 'runtime', labelKey: 'nav_runtime', icon: 'runtime' },
+  { name: 'mcp', labelKey: 'nav_mcp', icon: 'mcp' },
   { name: 'settings', labelKey: 'nav_settings', icon: 'settings' },
   { name: 'directory', labelKey: 'nav_directory', icon: 'folder' },
   { name: 'plugins', labelKey: 'nav_plugins', icon: 'plugin' },

@@ -1353,6 +1353,15 @@ func (m *AdminMux) buildHandler() http.Handler {
 			m.handleNodeRuntimeCancel(w, r)
 		case p == "/api/runtime/node/delete" && r.Method == http.MethodPost:
 			m.handleNodeRuntimeDelete(w, r)
+		// MCP 服务器统一管理（profile patch + credentials）
+		case p == "/api/mcp" && r.Method == http.MethodGet:
+			m.handleMcpList(w, r)
+		case p == "/api/mcp/save" && r.Method == http.MethodPost:
+			m.handleMcpSave(w, r)
+		case p == "/api/mcp/toggle" && r.Method == http.MethodPost:
+			m.handleMcpToggle(w, r)
+		case p == "/api/mcp/delete" && r.Method == http.MethodPost:
+			m.handleMcpDelete(w, r)
 		// 可选托管运行时（gh / glab / python）
 		case p == "/api/runtime/tools" && r.Method == http.MethodGet:
 			m.handleRuntimeToolsStatus(w, r)

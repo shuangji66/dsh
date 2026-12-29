@@ -145,6 +145,62 @@ export interface NodeRuntimeStatus {
   pnpmInstalled?: boolean
 }
 
+// MCP 管理页（profile patch 行 + credentials）
+export interface McpKV {
+  key: string
+  value?: string
+  secret?: boolean
+  ref?: string
+  configured?: boolean
+}
+
+export interface McpServer {
+  id: string
+  name: string
+  origin: 'profile' | 'home' | 'servers' | 'external' | string
+  transport: string
+  command?: string
+  args?: string[]
+  env?: McpKV[]
+  cwd?: string
+  url?: string
+  headers?: McpKV[]
+  enabled: boolean
+  editable: boolean
+  removable: boolean
+  toggleable: boolean
+  readonlyReason?: string
+  unrecognized?: boolean
+  oauth?: boolean
+}
+
+export interface McpListResponse {
+  ok: boolean
+  available: boolean
+  revision: string
+  servers: McpServer[]
+}
+
+export interface McpKVInput {
+  key: string
+  value: string
+  secret?: boolean
+  ref?: string
+}
+
+export interface McpSavePayload {
+  revision: string
+  id?: string
+  name: string
+  transport: string
+  command?: string
+  args?: string[]
+  env?: McpKVInput[]
+  cwd?: string
+  url?: string
+  headers?: McpKVInput[]
+}
+
 export interface DshStatus {
   running: boolean
   pid: number
@@ -603,6 +659,20 @@ export const api = {
       `/api/runtime/tools/${encodeURIComponent(tool)}/delete`,
       { method: 'POST' }
     ),
+  // MCP 服务器管理（新增 / 编辑 / 启停 / 删除）
+  mcpList: () => request<McpListResponse>('/api/mcp'),
+  mcpSave: (payload: McpSavePayload) =>
+    request<McpListResponse>('/api/mcp/save', { method: 'POST', body: JSON.stringify(payload) }),
+  mcpToggle: (id: string, enabled: boolean, revision: string) =>
+    request<McpListResponse>('/api/mcp/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ id, enabled, revision })
+    }),
+  mcpDelete: (id: string, revision: string) =>
+    request<McpListResponse>('/api/mcp/delete', {
+      method: 'POST',
+      body: JSON.stringify({ id, revision })
+    }),
   saveDshEnv: (variables: DshEnvVar[]) =>
     request<{ ok: boolean; path: string; variables: DshEnvVar[] }>('/api/dsh-env', {
       method: 'POST',

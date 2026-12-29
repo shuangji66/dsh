@@ -396,3 +396,42 @@ func TestMcpExpressionRowIsReadonly(t *testing.T) {
 		t.Fatalf("含 !!js 的行应只读: %+v", v)
 	}
 }
+
+func TestMcpConnectorsUIEnabledFlag(t *testing.T) {
+	m, profilePath, _, _ := setupMcpTest(t, mcpTestProfilePatch, "", mcpTestCredentials)
+	profileDir := filepath.Dir(profilePath)
+	writeManifest := func(bundles string) {
+		t.Helper()
+		body := `{"name":"dsh-profile-web","dsh":{"profile":{"bundles":` + bundles + `}}}`
+		if err := os.WriteFile(filepath.Join(profileDir, "package.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeManifest(`["@deepseek-ai/dsh-base","@deepseek-ai/dsh-web-app"]`)
+	payload, _, err := m.mcpSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.ConnectorsEnabled {
+		t.Fatal("未启用连接器插件时 connectorsEnabled 应为 false")
+	}
+	writeManifest(`["@deepseek-ai/dsh-base","@deepseek-ai/dsh-client-ui-connectors"]`)
+	payload, _, err = m.mcpSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !payload.ConnectorsEnabled {
+		t.Fatal("启用连接器插件后 connectorsEnabled 应为 true")
+	}
+	// 行级 disabled 覆盖也应被识别。
+	if err := os.WriteFile(profilePath, []byte(mcpTestProfilePatch+"- id: client-ui-connectors\n  disabled: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload, _, err = m.mcpSnapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.ConnectorsEnabled {
+		t.Fatal("client-ui-connectors 行被 disabled 覆盖时 connectorsEnabled 应为 false")
+	}
+}

@@ -92,9 +92,10 @@ type mcpServerView struct {
 }
 
 type mcpListPayload struct {
-	Available bool            `json:"available"`
-	Revision  string          `json:"revision"`
-	Servers   []mcpServerView `json:"servers"`
+	Available         bool            `json:"available"`
+	ConnectorsEnabled bool            `json:"connectorsEnabled"`
+	Revision          string          `json:"revision"`
+	Servers           []mcpServerView `json:"servers"`
 }
 
 // mcpKVInput 是保存请求里的 env / headers 行。
@@ -1011,6 +1012,42 @@ func (m *AdminMux) mcpCurrentPayload() (*mcpListPayload, error) {
 	return payload, err
 }
 
+// mcpConnectorsUIEnabled 报告 dsh 的「连接器」界面插件是否启用。
+// 它只是实验性的管理 UI，与 MCP 实际运行无关；页面仅据此给一条提示。
+func mcpConnectorsUIEnabled(renv *RuntimeEnv) bool {
+	dshHome, _, _, _, ok := mcpPathsFor(renv)
+	if !ok {
+		return false
+	}
+	bundles, err := readProfileBundles(filepath.Join(dshHome, mcpProfileSubdir, mcpWebProfileName))
+	if err != nil {
+		return false
+	}
+	for _, b := range bundles {
+		if b == "@deepseek-ai/dsh-client-ui-connectors" {
+			return true
+		}
+	}
+	return false
+}
+
+// mcpPatchRowDisabled 读取 patch 里针对某个行 id 的最后一次 disabled 覆盖。
+func mcpPatchRowDisabled(seq *yaml.Node, id string) (bool, bool) {
+	disabled, found := false, false
+	for _, item := range seq.Content {
+		if item.Kind != yaml.MappingNode || yamlMapHas(item, "insert") {
+			continue
+		}
+		if v, _ := yamlScalarString(yamlMapGet(item, "id")); v != id {
+			continue
+		}
+		if d, ok := mcpDisabledOf(item); ok {
+			disabled, found = d, true
+		}
+	}
+	return disabled, found
+}
+
 func (m *AdminMux) mcpSnapshot() (*mcpListPayload, *mcpState, error) {
 	_, profilePatch, homePatch, credPath, ok := mcpPathsFor(m.renv)
 	if !ok {
@@ -1029,10 +1066,20 @@ func (m *AdminMux) mcpSnapshot() (*mcpListPayload, *mcpState, error) {
 	if err != nil {
 		return nil, nil, uiErr("err_mcp_load_failed", "读取 MCP 配置失败：%s", "detail", err.Error())
 	}
+	connectorsEnabled := mcpConnectorsUIEnabled(m.renv)
+	if connectorsEnabled {
+		if d, ok := mcpPatchRowDisabled(profile.seq, "client-ui-connectors"); ok && d {
+			connectorsEnabled = false
+		}
+		if d, ok := mcpPatchRowDisabled(home.seq, "client-ui-connectors"); ok {
+			connectorsEnabled = !d
+		}
+	}
 	return &mcpListPayload{
-		Available: true,
-		Revision:  mcpRevision(st.views),
-		Servers:   st.views,
+		Available:         true,
+		ConnectorsEnabled: connectorsEnabled,
+		Revision:          mcpRevision(st.views),
+		Servers:           st.views,
 	}, st, nil
 }
 

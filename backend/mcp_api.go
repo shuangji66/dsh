@@ -18,10 +18,11 @@ func mcpResponse(payload *mcpListPayload) map[string]interface{} {
 		payload = &mcpListPayload{Servers: []mcpServerView{}}
 	}
 	return map[string]interface{}{
-		"ok":        true,
-		"available": payload.Available,
-		"revision":  payload.Revision,
-		"servers":   payload.Servers,
+		"ok":                true,
+		"available":         payload.Available,
+		"connectorsEnabled": payload.ConnectorsEnabled,
+		"revision":          payload.Revision,
+		"servers":           payload.Servers,
 	}
 }
 

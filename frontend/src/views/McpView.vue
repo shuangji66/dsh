@@ -13,6 +13,7 @@ const { t } = useI18n()
 
 const loading = ref(false)
 const available = ref(true)
+const connectorsEnabled = ref(true)
 const revision = ref('')
 const servers = ref<McpServer[]>([])
 const loadError = ref('')
@@ -20,6 +21,7 @@ const togglingId = ref('')
 
 function apply(r: McpListResponse) {
   available.value = r.available
+  connectorsEnabled.value = r.connectorsEnabled !== false
   revision.value = r.revision || ''
   servers.value = r.servers || []
 }
@@ -177,6 +179,11 @@ const hasServers = computed(() => servers.value.length > 0)
     </div>
 
     <template v-else>
+      <p
+        v-if="!connectorsEnabled"
+        class="mb-3 rounded-lg px-3 py-2 text-xs bg-black/5 dark:bg-white/5 border border-line dark:border-[#2A2A32] text-ink-soft dark:text-[#A6A6AD] leading-relaxed"
+      >{{ t('mcp_connectors_disabled_hint') }}</p>
+
       <div v-if="loadError" class="g-card p-5">
         <p class="text-sm text-danger-ink break-words select-text">{{ loadError }}</p>
       </div>

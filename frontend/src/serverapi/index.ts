@@ -177,6 +177,8 @@ export interface McpServer {
 export interface McpListResponse {
   ok: boolean
   available: boolean
+  // dsh 的「连接器」界面插件是否启用（只影响 dsh 内 UI，不影响 MCP 运行）
+  connectorsEnabled?: boolean
   revision: string
   servers: McpServer[]
 }

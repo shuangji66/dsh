@@ -485,8 +485,17 @@
      `$TRIM_PKGVAR`）：日志、PID、`config.json`、`session.key`、终端会话镜像与
      dsh 数据备份都在 `RuntimeEnv` 里由它派生（`config.go` 的 `dataDirFromEnv` /
      `dataPath`）。**不要再新增「单独设置某个文件路径」的环境变量**（`HARNESS_LOG_FILE`、
-     `HARNESS_SESSION_DIR` 等已全部移除），也不要另写一份路径拼接。pnpm 目录是唯一例外，
-     仍由 `PNPM_HOME` 单独指定。
+     `HARNESS_SESSION_DIR` 等已全部移除），也不要另写一份路径拼接。工具链缓存（npm / pnpm）
+     是唯一例外，但也归在数据目录下（`config.go` 的 `dataSubdirFor` /
+     `npmCacheDirFor` / `pnpmCacheDirFor` / `pnpmStateDirFor`）：
+     `PNPM_HOME` 环境变量优先、缺省时取 `<数据目录>/pnpm`（不能留空，否则 pnpm 的 store
+     落到 `$HOME/.local/share/pnpm/store`，与 profile 的 `node_modules` 记录的 `storeDir`
+     不一致，插件安装/更新会以 `ERR_PNPM_UNEXPECTED_STORE` 失败）；`npm_config_cache` /
+     `pnpm_config_cache_dir` / `pnpm_config_state_dir` 由 `buildEnv` 与 `terminalEnv` 恒下发到
+     数据目录下的 `npm-cache` / `pnpm-cache` / `pnpm-state`（并列入 `dsh_env.go` 保留名），
+     **别让 dsh 派生的 npm/pnpm 写回 `$HOME`**。变量名别按直觉改：npm 读 `npm_config_*`，
+     pnpm 的配置只认 `pnpm_config_*`。node-gyp 的 `npm_config_devdir` **不要设** —— npm 11
+     对未知配置每次都会打 `Unknown env config "devdir"` 警告（它的缓存放 `$HOME/.cache/node-gyp`）。
 3. **反代端口改动必须“先绑新、再关旧”** —— 它是可持久化的配置项（`AppConfig.ProxyPort`，
    默认 `3079`，不再读 `PROXY_PORT`），保存时经 `startProxy` 同步绑定新端口：绑定失败
    （占用/无权限）必须整次拒绝保存且旧监听不动，成功后由 `startProxy` 关闭旧监听；

@@ -236,7 +236,10 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `<数据目录>/terminal-sessions/` | 终端会话历史临时镜像（停止时整目录清除） |
 | `<数据目录>/backup/` | dsh 数据备份包（`dsh-data-*`，用户主动创建）；老版本自我更新遗留的 `pending/` 在启动时自动清理 |
 | `<数据目录>/server/<版本>/` | 每个已安装的 dsh 版本（`npm install --prefix` 装出来的目录，可用版本就在 `node_modules/.bin/dsh`） |
-| `<数据目录>/npm-cache/` | 控制台安装 dsh 版本 / pnpm 时使用的 npm 缓存（取消下载会连同安装目录一起清除） |
+| `<数据目录>/npm-cache/` | **npm 缓存**（`npm_config_cache`）：控制台安装 dsh 版本 / pnpm、浏览器运行时都用它；dsh 进程与终端同样指向这里（不再写 `$HOME/.npm`）。取消 dsh 版本安装会连同安装目录整目录清除（共用的这份缓存随之清空，之后重下即可） |
+| `<数据目录>/pnpm/` | **PNPM_HOME**（环境变量优先，缺省时取这里）：pnpm 的 store 在 `pnpm/store/<版本>`（插件安装/更新用；平台 corepack 时代的位置，现存 store 就在这里） |
+| `<数据目录>/pnpm-cache/` | **pnpm 元数据缓存**（`pnpm_config_cache_dir`，pnpm 的 `cacheDir`：registry 元数据 / `lockfile-verified`），默认在 `$HOME/.cache/pnpm`，现由控制台统一下发 |
+| `<数据目录>/pnpm-state/` | **pnpm 状态目录**（`pnpm_config_state_dir`，pnpm 的 `stateDir`：`pnpm-state.json` 这类更新检查状态），默认在 `$HOME/.local/state/pnpm` |
 | `<数据目录>/runtime/node/<版本>/` | 托管 Node.js 运行时（26.x 官方 tarball，含自带 npm；控制台运行 dsh、安装版本、执行插件命令都只用它，不回退系统 PATH） |
 | `<数据目录>/runtime/lib/libatomic.so.1` | 随二进制分发的 libatomic（x64 / arm64；官方 Node.js 26 动态依赖它，启动时释放并前置进 `LD_LIBRARY_PATH`，避免 x86 主机缺少 libatomic1 时自检失败） |
 | `<数据目录>/runtime/pnpm/<pnpm版本>/` | 随 Node.js 一起安装的 pnpm（插件安装 / node-pty 校正使用） |
@@ -244,7 +247,16 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `<数据目录>/runtime/gh/bin/gh`、`glab/bin/glab` | 可选托管 CLI（GitHub CLI / GitLab CLI）；登录配置分别隔离在 `<数据目录>/runtime/{gh,glab}/config`（`GH_CONFIG_DIR` / `GLAB_CONFIG_DIR`），卸载保留登录态 |
 | `<数据目录>/runtime/python/versions/<版本>/`、`current` | 可选托管 Python（3.14.x，含 pip，来自 npmmirror python-build-standalone）；`current` 是指向生效版本的稳定软链 |
 
-**例外**：`PNPM_HOME` 仍由环境变量单独指定（dsh 进程与终端都按它设置环境变量）。
+**例外（工具链缓存）**：pnpm 的 home 是 `PNPM_HOME`（环境变量优先，缺省时取
+`<数据目录>/pnpm`；dsh 进程、终端与插件命令都按它设置环境变量）。不能留空：pnpm 按
+`$PNPM_HOME/store/<版本>` 定位 store，留空会落到 `$HOME/.local/share/pnpm/store`，与
+profile 的 `node_modules` 记录的 `storeDir` 不一致，插件安装/更新直接报
+`ERR_PNPM_UNEXPECTED_STORE`（「You may change the global store location…」）。
+同类的 npm / pnpm 缓存也一律由控制台下发到数据目录（`npm_config_cache` /
+`pnpm_config_cache_dir` / `pnpm_config_state_dir`，见上表），dsh 进程、终端与插件命令
+共用同一份，**不写 `$HOME`（应用共享目录）**。node-gyp 的头文件缓存（默认
+`$HOME/.cache/node-gyp`）刻意不挪：只能靠 `npm_config_devdir` 改，而 npm 11 对未知的
+`npm_config_devdir` 每次都会打一条 `Unknown env config "devdir"` 警告。
 
 dsh 进程还会拿到 **`DSH_AGENTS_HOME=$HOME/.agents`**（共享 agent 配置根：技能 /
 全局指令等跨 agent 工具共享的配置，见 `@deepseek-ai/dsh-home-paths` 的

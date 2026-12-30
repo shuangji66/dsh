@@ -78,6 +78,10 @@ func dshEnvAADField(name string) string { return "dsh-env:" + name }
 var dshEnvReservedNames = map[string]struct{}{
 	// 控制台按启动事实计算
 	"PATH": {}, "HOME": {}, "SHELL": {}, "PNPM_HOME": {},
+	// npm / pnpm 的缓存目录（buildEnv 恒指向数据目录下的子目录，
+	// 自定义环境变量里写同名值只会被覆盖，干脆在保存时拒绝）
+	"NPM_CONFIG_CACHE":      {},
+	"PNPM_CONFIG_CACHE_DIR": {}, "PNPM_CONFIG_STATE_DIR": {},
 	// 平台 / 控制台的部署事实（TRIM_*、数据目录、主密钥）。buildEnv 从 os.Environ() 起手，
 	// 这些值本来就在 dsh 环境里；允许用户改写只会让「控制台看到的」和「插件看到的」变成
 	// 两套 —— 例如增强插件的宿主侧按 process.env.TRIM_APPNAME 认应用名

@@ -510,20 +510,11 @@ func (m *ServerManager) serverRoot() string { return serverRootFor(m.renv) }
 // versionDir 返回某个版本的安装目录。
 func (m *ServerManager) versionDir(v string) string { return versionDirFor(m.renv, v) }
 
-// npmCacheDir 返回控制台自己的 npm 缓存目录。
-//
-// 刻意不用默认的 `$HOME/.npm`：dsh 的 HOME 是本应用的共享目录
-// （/vol1/@appshare/Harness），飞牛的共享目录权限模型下应用写进去的文件可能连属主
-// 都读不到（见 AGENTS 的「主目录不可切换」一节）。放在应用自己的数据目录里既安全，
-// 也便于「取消下载」时随安装目录一起清掉。
+// npmCacheDir 返回控制台自己的 npm 缓存目录（<数据目录>/npm-cache，口径见
+// npmCacheDirFor）。dsh 进程与终端也共用这一份 —— 取消下载时整目录清掉，
+// 会连带清空它们的 npm 缓存（只是缓存，重下即可）。
 func (m *ServerManager) npmCacheDir() string {
-	dir := ""
-	if m.renv != nil && m.renv.DataDir != "" {
-		dir = m.renv.DataDir
-	} else {
-		dir = dataDirFromEnv()
-	}
-	return filepath.Join(dir, "npm-cache")
+	return npmCacheDirFor(m.renv)
 }
 
 // --- 镜像源版本列表 ---

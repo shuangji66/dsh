@@ -92,7 +92,9 @@ type AppConfig struct {
 // 路径的环境变量（HARNESS_CONFIG_FILE / HARNESS_LOG_FILE / HARNESS_PID_FILE /
 // HARNESS_DSH_PID_FILE / HARNESS_QUICK_CMDS_FILE / HARNESS_SESSION_DIR /
 // HARNESS_SESSION_KEY_FILE）已移除，要换位置就换 DataDir。
-// 例外：pnpm 目录由 PNPM_HOME 单独指定，不在数据目录下。
+// 例外：PnpmHome（pnpm 的 home，PNPM_HOME）环境变量优先，缺省时取 DataDir/pnpm
+// —— pnpm 按 $PnpmHome/store/<版本> 定位 store，留空会与 profile 的 node_modules
+// 记录的 storeDir 对不上（ERR_PNPM_UNEXPECTED_STORE），见 loadRuntimeEnv 的说明。
 type RuntimeEnv struct {
 	// DataDir 是统一的后端数据目录（HARNESS_DATA_DIR，默认取平台变量 TRIM_PKGVAR）。
 	DataDir      string
@@ -168,6 +170,37 @@ func dataPath(elem ...string) string {
 	return filepath.Join(append([]string{dataDirFromEnv()}, elem...)...)
 }
 
+// dataSubdirFor 返回数据目录下的固定子目录（renv 优先、环境变量兜底）。
+// npm / pnpm 的缓存与状态都归在这里：dsh 进程、终端与插件安装共用同一份，
+// 既不写用户的 HOME（应用共享目录），也能随卸载一起清掉。
+func dataSubdirFor(renv *RuntimeEnv, name string) string {
+	dir := ""
+	if renv != nil && renv.DataDir != "" {
+		dir = renv.DataDir
+	} else {
+		dir = dataDirFromEnv()
+	}
+	return filepath.Join(dir, name)
+}
+
+// npmCacheDirFor 返回 npm 的缓存目录（<数据目录>/npm-cache）。
+//
+// 刻意不用默认的 `$HOME/.npm`：dsh 的 HOME 是本应用的共享目录
+// （/vol1/@appshare/Harness），飞牛的共享目录权限模型下应用写进去的文件可能连属主
+// 都读不到（见 AGENTS 的「主目录不可切换」一节）。控制台自己的 npm 调用（装 dsh
+// 版本、装 pnpm、浏览器运行时）与下发给 dsh / 终端的 npm_config_cache 都指到这里。
+func npmCacheDirFor(renv *RuntimeEnv) string { return dataSubdirFor(renv, "npm-cache") }
+
+// pnpmCacheDirFor 返回 pnpm 的元数据缓存目录（<数据目录>/pnpm-cache，pnpm 的
+// cacheDir）。pnpm 的 store 由 PNPM_HOME 推导（<数据目录>/pnpm/store），cacheDir
+// 是另一个位置（registry 元数据 / lockfile-verified），默认在 $HOME/.cache/pnpm，
+// 必须显式下发 pnpm_config_cache_dir 才不会落到 HOME。
+func pnpmCacheDirFor(renv *RuntimeEnv) string { return dataSubdirFor(renv, "pnpm-cache") }
+
+// pnpmStateDirFor 返回 pnpm 的状态目录（<数据目录>/pnpm-state，pnpm 的 stateDir，
+// 只放 pnpm-state.json 这类更新检查状态；默认在 $HOME/.local/state/pnpm）。
+func pnpmStateDirFor(renv *RuntimeEnv) string { return dataSubdirFor(renv, "pnpm-state") }
+
 func loadRuntimeEnv() RuntimeEnv {
 	appDest := os.Getenv("TRIM_APPDEST")
 	appName := os.Getenv("TRIM_APPNAME")
@@ -181,6 +214,15 @@ func loadRuntimeEnv() RuntimeEnv {
 	}
 	quickCmdsFile := filepath.Join(dataDir, "quickcmds.json")
 	sessionDir := filepath.Join(dataDir, "terminal-sessions")
+	// PNPM_HOME：环境变量优先；缺省时固定到 <数据目录>/pnpm（平台 corepack 时代的
+	// PNPM_HOME，现存 store 也在这里）。不能留空 —— pnpm 会改用
+	// $HOME/.local/share/pnpm/store，与 profile 的 node_modules 记录的 storeDir
+	// 不一致，插件安装/更新直接以 ERR_PNPM_UNEXPECTED_STORE 失败。数据目录不是
+	// 绝对路径（开发/单测未设 HARNESS_DATA_DIR / TRIM_PKGVAR）时不拼相对路径。
+	pnpmHome := os.Getenv("PNPM_HOME")
+	if pnpmHome == "" && filepath.IsAbs(dataDir) {
+		pnpmHome = filepath.Join(dataDir, "pnpm")
+	}
 	return RuntimeEnv{
 		DataDir:       dataDir,
 		ConfigFile:    filepath.Join(dataDir, "config.json"),
@@ -195,7 +237,7 @@ func loadRuntimeEnv() RuntimeEnv {
 		Path:          os.Getenv("PATH"),
 		Home:          home,
 		DshHome:       dshHome,
-		PnpmHome:      os.Getenv("PNPM_HOME"),
+		PnpmHome:      pnpmHome,
 		Lang:          os.Getenv("TRIM_SYS_LANGUAGE"),
 		QuickCmdsFile: quickCmdsFile,
 		SessionDir:    sessionDir,

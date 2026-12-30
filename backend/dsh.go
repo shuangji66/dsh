@@ -1222,6 +1222,14 @@ func (m *DshManager) buildEnv() []string {
 	if m.renv.PnpmHome != "" {
 		set("PNPM_HOME=", m.renv.PnpmHome)
 	}
+	// npm / pnpm 的缓存统一落在数据目录（与终端一致），不写 $HOME（那是应用的
+	// 共享目录）。变量名别按直觉改：npm 读 npm_config_*，pnpm 的配置只认
+	// pnpm_config_*（cacheDir / stateDir，与下面「加速dsh」的 registry 同理）。
+	// node-gyp 的 devdir 不在此列：npm 11 对未知的 npm_config_devdir 每次都会
+	// 打一条 `Unknown env config "devdir"` 警告，宁可让它留在 $HOME/.cache/node-gyp。
+	set("npm_config_cache=", npmCacheDirFor(m.renv))
+	set("pnpm_config_cache_dir=", pnpmCacheDirFor(m.renv))
+	set("pnpm_config_state_dir=", pnpmStateDirFor(m.renv))
 	// gh / glab 的登录配置放在数据目录下（与系统 HOME 解耦，卸载重装保留登录态）。
 	if m.renv != nil {
 		set("GH_CONFIG_DIR=", toolConfigDirFor(m.renv, toolGH))

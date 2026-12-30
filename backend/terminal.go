@@ -403,6 +403,10 @@ func terminalEnv(renv *RuntimeEnv, home string) []string {
 	if renv.PnpmHome != "" {
 		set("PNPM_HOME=" + renv.PnpmHome)
 	}
+	// npm / pnpm 的缓存统一落在数据目录（与 dsh 进程一致，见 buildEnv）。
+	set("npm_config_cache=" + npmCacheDirFor(renv))
+	set("pnpm_config_cache_dir=" + pnpmCacheDirFor(renv))
+	set("pnpm_config_state_dir=" + pnpmStateDirFor(renv))
 	if renv != nil {
 		set("GH_CONFIG_DIR=" + toolConfigDirFor(renv, toolGH))
 		set("GLAB_CONFIG_DIR=" + toolConfigDirFor(renv, toolGlab))

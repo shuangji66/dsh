@@ -111,6 +111,9 @@ setup:
 	if renv != nil && renv.PnpmHome != "" {
 		cmd.Env = setEnv(cmd.Env, "PNPM_HOME", renv.PnpmHome)
 	}
+	// pnpm 的元数据缓存与状态同样落在数据目录（见 config.go）。
+	cmd.Env = setEnv(cmd.Env, "pnpm_config_cache_dir", pnpmCacheDirFor(renv))
+	cmd.Env = setEnv(cmd.Env, "pnpm_config_state_dir", pnpmStateDirFor(renv))
 	cmd.Env = setEnv(cmd.Env, "PATH", withManagedRuntimePath(renv, os.Getenv("PATH")))
 	cmd.Env = withManagedLibEnv(cmd.Env, renv)
 	// 清理了残留的 patchedDependencies 条目后，node_modules 目录会被 pnpm 移除

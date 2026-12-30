@@ -1086,11 +1086,5 @@ func dirSizeBytes(root string) int64 {
 // runtimeNpmCacheDir 返回控制台安装 dsh 版本 / pnpm 时共用的 npm 缓存目录
 // （与 ServerManager.npmCacheDir 同一位置：<数据目录>/npm-cache）。
 func runtimeNpmCacheDir(renv *RuntimeEnv) string {
-	dir := ""
-	if renv != nil && renv.DataDir != "" {
-		dir = renv.DataDir
-	} else {
-		dir = dataDirFromEnv()
-	}
-	return filepath.Join(dir, "npm-cache")
+	return npmCacheDirFor(renv)
 }

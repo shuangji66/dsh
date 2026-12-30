@@ -625,6 +625,10 @@ func handleBrowserRPC(r *browserRunner, req mcpRPCRequest) (mcpRPCResponse, bool
 
 // runMCPBrowser 是子命令入口：读 stdin 的 JSON-RPC 帧，往 stdout 写回包。
 func runMCPBrowser(renv *RuntimeEnv) int {
+	if err := ensureManagedRuntimeLibs(renv); err != nil {
+		// 该子命令的 stdout 是 JSON-RPC 帧，不能走 harness 日志出口（会写 stdout）。
+		fmt.Fprintf(os.Stderr, "harness mcp-browser: install bundled runtime libraries: %v\n", err)
+	}
 	runner := &browserRunner{renv: renv}
 
 	// 收尾只有一条路：无论怎么退出，都先把浏览器进程组收掉。

@@ -394,6 +394,7 @@ func terminalEnv(renv *RuntimeEnv, home string) []string {
 	pathParts = append(pathParts, withSystemPathFallback(basePath))
 	pathVal := strings.Join(pathParts, ":")
 	set("PATH=" + pathVal)
+	set("LD_LIBRARY_PATH=" + managedLibPathFor(renv, envLookupFirst(env, "LD_LIBRARY_PATH")))
 	set("TERM=xterm-256color")
 	set("LANG=" + localeLang(renv.Lang))
 	set("COLORTERM=truecolor")

@@ -23,6 +23,9 @@ package main
 // 26.x 线内挑最新补丁；下载源固定阿里云 nodejs-release 镜像（与 nodejs.org 逐字节
 // 一致），下载后按同目录 SHASUMS256.txt 校验 SHA-256，解包后先跑 `node --version`
 // 与 npm 自检，全部通过才原子换入版本目录并切换生效版本。
+//
+// 官方 Node.js 26 动态链接 libatomic.so.1，而 x86 最小系统常没装 libatomic1；随二进制
+// 分发的库释放到 `<数据目录>/runtime/lib` 并前置进 LD_LIBRARY_PATH，见 runtime_lib.go。
 
 import (
 	"context"
@@ -808,6 +811,11 @@ func (m *NodeRuntimeManager) doInstall(ctx context.Context, version, action stri
 	if !validNodeVersion(version) {
 		return uiErr("err_node_version_invalid", "Invalid Node.js version: %s", "version", version)
 	}
+	// 先释放随二进制分发的 libatomic：下面用解包出来的 node 跑自检，缺这个库
+	// （x86 最小系统常见）会直接导致自检失败（见 runtime_lib.go）。
+	if err := ensureManagedRuntimeLibs(m.renv); err != nil {
+		return uiErr("err_node_install_failed", "Failed to install Node.js %s: %s", "version", version, "detail", err.Error())
+	}
 	// 目标版本已在磁盘上（例如上一次安装成功但切换配置失败）：直接切换生效。
 	if nodeVersionInstalled(m.renv, version) {
 		if !pnpmInstalledFor(m.renv, pnpmVersion) {
@@ -885,16 +893,23 @@ func (m *NodeRuntimeManager) doInstall(ctx context.Context, version, action stri
 	stageNode := filepath.Join(stage, "bin", "node")
 	stageNpmCli := filepath.Join(stage, "lib", "node_modules", "npm", "bin", "npm-cli.js")
 	vctx, vcancel := context.WithTimeout(ctx, 30*time.Second)
-	out, err := exec.CommandContext(vctx, stageNode, "--version").CombinedOutput()
+	vcmd := exec.CommandContext(vctx, stageNode, "--version")
+	vcmd.Env = withManagedLibEnv(os.Environ(), m.renv)
+	out, err := vcmd.CombinedOutput()
 	vcancel()
 	if err != nil {
+		if lib := missingSharedLibraryName(string(out)); lib != "" {
+			return uiErr("err_node_missing_system_lib", "Node.js 运行时缺少系统依赖库 %s，请在主机安装该运行库后重试", "lib", lib)
+		}
 		return uiErr("err_node_verify_failed", "Node.js verification failed: %s", "detail", strings.TrimSpace(string(out))+": "+err.Error())
 	}
 	if got := strings.TrimSpace(string(out)); got != "v"+version {
 		return uiErr("err_node_verify_failed", "Node.js verification failed: %s", "detail", "unexpected version "+got)
 	}
 	nctx, ncancel := context.WithTimeout(ctx, 60*time.Second)
-	out, err = exec.CommandContext(nctx, stageNode, stageNpmCli, "--version").CombinedOutput()
+	ncmd := exec.CommandContext(nctx, stageNode, stageNpmCli, "--version")
+	ncmd.Env = withManagedLibEnv(os.Environ(), m.renv)
+	out, err = ncmd.CombinedOutput()
 	ncancel()
 	if err != nil {
 		return uiErr("err_node_verify_failed", "Node.js verification failed: %s", "detail", "npm self-check failed: "+strings.TrimSpace(string(out)))
@@ -1011,6 +1026,7 @@ func (m *NodeRuntimeManager) installPnpm(ctx context.Context, nodeBin, npmCli st
 	defer cancel()
 	cmd := exec.CommandContext(pctx, nodeBin, args...)
 	cmd.Env = os.Environ()
+	cmd.Env = withManagedLibEnv(cmd.Env, m.renv)
 	cmd.Env = setEnv(cmd.Env, "PATH", filepath.Dir(nodeBin)+":"+withSystemPathFallback(os.Getenv("PATH")))
 	cmd.Env = setEnv(cmd.Env, "npm_config_cache", runtimeNpmCacheDir(m.renv))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

@@ -238,6 +238,7 @@ GitHub Actions（`.github/workflows/`）现在只剩两项：
 | `<数据目录>/server/<版本>/` | 每个已安装的 dsh 版本（`npm install --prefix` 装出来的目录，可用版本就在 `node_modules/.bin/dsh`） |
 | `<数据目录>/npm-cache/` | 控制台安装 dsh 版本 / pnpm 时使用的 npm 缓存（取消下载会连同安装目录一起清除） |
 | `<数据目录>/runtime/node/<版本>/` | 托管 Node.js 运行时（26.x 官方 tarball，含自带 npm；控制台运行 dsh、安装版本、执行插件命令都只用它，不回退系统 PATH） |
+| `<数据目录>/runtime/lib/libatomic.so.1` | 随二进制分发的 libatomic（x64 / arm64；官方 Node.js 26 动态依赖它，启动时释放并前置进 `LD_LIBRARY_PATH`，避免 x86 主机缺少 libatomic1 时自检失败） |
 | `<数据目录>/runtime/pnpm/<pnpm版本>/` | 随 Node.js 一起安装的 pnpm（插件安装 / node-pty 校正使用） |
 | `<数据目录>/runtime/bin/pnpm` | pnpm 稳定软链（前置进 dsh 与终端 PATH） |
 | `<数据目录>/runtime/gh/bin/gh`、`glab/bin/glab` | 可选托管 CLI（GitHub CLI / GitLab CLI）；登录配置分别隔离在 `<数据目录>/runtime/{gh,glab}/config`（`GH_CONFIG_DIR` / `GLAB_CONFIG_DIR`），卸载保留登录态 |

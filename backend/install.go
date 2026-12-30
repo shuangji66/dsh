@@ -112,6 +112,7 @@ setup:
 		cmd.Env = setEnv(cmd.Env, "PNPM_HOME", renv.PnpmHome)
 	}
 	cmd.Env = setEnv(cmd.Env, "PATH", withManagedRuntimePath(renv, os.Getenv("PATH")))
+	cmd.Env = withManagedLibEnv(cmd.Env, renv)
 	// 清理了残留的 patchedDependencies 条目后，node_modules 目录会被 pnpm 移除
 	// 重建；在无 TTY 环境下需显式放行，否则会触发
 	// ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY 而中止安装。已在上一步把顶层

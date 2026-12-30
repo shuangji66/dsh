@@ -1098,6 +1098,7 @@ func (m *ServerManager) installEnv() []string {
 	}
 	path = withManagedRuntimePath(m.renv, path)
 	env = setEnv(env, "PATH", path)
+	env = withManagedLibEnv(env, m.renv)
 	env = setEnv(env, "npm_config_cache", m.npmCacheDir())
 	env = setEnv(env, "npm_config_audit", "false")
 	env = setEnv(env, "npm_config_fund", "false")
@@ -1130,7 +1131,9 @@ func (m *ServerManager) verifyInstall(ctx context.Context, version string) error
 	if nodeBin == "" {
 		return uiErr("err_node_runtime_missing", "Node.js runtime is not installed; install it from the Runtime page")
 	}
-	out, err := exec.CommandContext(vctx, nodeBin, bin, "-V").Output()
+	verifyCmd := exec.CommandContext(vctx, nodeBin, bin, "-V")
+	verifyCmd.Env = withManagedLibEnv(os.Environ(), m.renv)
+	out, err := verifyCmd.Output()
 	if err != nil {
 		return uiErr("err_verify_exec_failed", "dsh -V failed: %s", "detail", err.Error())
 	}

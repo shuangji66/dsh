@@ -1196,6 +1196,9 @@ func (m *DshManager) buildEnv() []string {
 		if len(parts) > 0 {
 			set("PATH=", strings.Join(parts, ":"))
 		}
+		// 托管 Node.js 26 依赖 libatomic.so.1；把随二进制释放的运行时库目录前置进
+		// LD_LIBRARY_PATH，dsh 及其派生的 node 子进程都能加载到它（见 runtime_lib.go）。
+		set("LD_LIBRARY_PATH=", managedLibPathFor(m.renv, envLookupFirst(env, "LD_LIBRARY_PATH")))
 	}
 	// HOME 使用本应用的主目录（主目录不可切换，见 effectiveHome），默认为进程启动时的
 	// HOME（/var/apps/Harness/shares/Harness 的实际路径）。

@@ -472,6 +472,7 @@ func browserNpmEnv(renv *RuntimeEnv) []string {
 		path = renv.Path
 	}
 	env = setEnv(env, "PATH", withManagedRuntimePath(renv, path))
+	env = withManagedLibEnv(env, renv)
 	env = setEnv(env, "npm_config_cache", runtimeNpmCacheDir(renv))
 	env = setEnv(env, "npm_config_audit", "false")
 	env = setEnv(env, "npm_config_fund", "false")
@@ -487,6 +488,7 @@ func browserPlaywrightEnv(renv *RuntimeEnv, dir string) []string {
 		path = renv.Path
 	}
 	env = setEnv(env, "PATH", withManagedRuntimePath(renv, path))
+	env = withManagedLibEnv(env, renv)
 	env = setEnv(env, "PLAYWRIGHT_BROWSERS_PATH", filepath.Join(dir, "browsers"))
 	env = setEnv(env, "PLAYWRIGHT_DOWNLOAD_HOST", browserDownloadHost())
 	env = setEnv(env, "PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT", "120000")

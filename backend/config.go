@@ -337,6 +337,7 @@ func probeNodeHeapLimitMB(nodePath string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nodePath, "-e", nodeHeapLimitProbe)
+	cmd.Env = withManagedLibEnv(os.Environ(), nil)
 	out, err := cmd.Output()
 	if err != nil {
 		logWarn("[node] failed to probe default heap limit: %v", err)

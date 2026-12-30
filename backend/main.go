@@ -139,6 +139,10 @@ func main() {
 	// 对齐托管 Node.js 的生效版本与 pnpm 稳定入口：配置里的版本缺失/目录被外部
 	// 删掉时从已装的 26.x 版本里挑最高的一版生效（见 runtime_node.go）。
 	reconcileNodeRuntime(&renv)
+	// 释放随二进制分发的 libatomic（官方 Node.js 26 动态依赖它，x86 最小系统常缺）。
+	if err := ensureManagedRuntimeLibs(&renv); err != nil {
+		logWarn("[node] failed to install bundled runtime libraries: %v", err)
+	}
 
 	auth := NewAuth()
 	if cfg.Password == "" {

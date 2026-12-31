@@ -14,6 +14,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const config = ref<AppConfig>({
     dshPort: 13080,
     proxyPort: 3079,
+    // 「端口访问」默认关闭（与后端 defaultConfig 一致）
+    proxyPortEnabled: false,
     proxyEnabled: false,
     proxyAddr: 'http://127.0.0.1:7890',
     // npm 镜像源默认阿里云（与后端 config.go 的 npmRegistryDefault 一致）

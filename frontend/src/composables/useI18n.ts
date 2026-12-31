@@ -100,6 +100,8 @@ const zh = {
   settings_dsh_port_hint: '停止 dsh 服务后修改',
   settings_proxy_port: '反代监听端口',
   settings_proxy_port_hint: '未适配飞牛网关访问的插件可通过端口访问使用',
+  settings_proxy_port_enabled: '端口访问',
+  settings_proxy_port_enabled_hint: '默认关闭，仅通过网关访问',
   // 可配置端口范围与 backend/config.go 的 minListenPort/maxListenPort（1025-65535）一致：
   // <1025 是特权端口，应用以自身 uid 运行绑不上；参数由调用方注入，避免两处写死数字。
   settings_port_invalid: '端口必须是 {min}-{max} 之间的整数',
@@ -996,6 +998,8 @@ const en: Record<keyof typeof zh, string> = {
   settings_dsh_port_hint: 'Change after stopping the dsh service',
   settings_proxy_port: 'Reverse proxy port',
   settings_proxy_port_hint: 'Plugins not adapted to fnOS gateway access can be used through port access',
+  settings_proxy_port_enabled: 'Port access',
+  settings_proxy_port_enabled_hint: 'Off by default; gateway access only',
   // Same port range as minListenPort/maxListenPort in backend/config.go (1025-65535):
   // <1025 are privileged ports this app (running as its own uid) cannot bind.
   settings_port_invalid: 'The port must be an integer between {min} and {max}',

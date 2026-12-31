@@ -58,6 +58,9 @@ export interface AppConfig {
   // 反向代理监听端口（外部端口访问），默认 3079，随配置持久化。
   // 与 dshPort 不同：它由 harness 自己监听，保存后即时重绑生效，无需重启 dsh。
   proxyPort: number
+  // 「端口访问」开关（默认关闭）：打开时 harness 才监听上面的反代端口（仅 IPv4
+  // 通配 0.0.0.0）；关闭时不监听任何 TCP 端口，只经控制台入口访问。保存后即时生效。
+  proxyPortEnabled: boolean
   // 「代理dsh」：只影响 dsh 进程自身的出网（下发 http_proxy/https_proxy 等），默认关闭。
   // 控制台自身的版本检测、dsh 版本安装与插件安装都不走这个代理。
   proxyEnabled: boolean

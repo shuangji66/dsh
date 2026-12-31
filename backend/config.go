@@ -19,8 +19,14 @@ type AppConfig struct {
 	// ProxyPort 是反向代理（TCP 根挂载）的监听端口，默认 3079，随配置持久化。
 	// 它只决定 harness 自身监听哪个端口对外提供 dsh 界面，不再是
 	// 「dsh 端口」的对偶（dsh 只监听本机，由反代转发），因此改端口只影响反代自身：
-	// 保存后立即重新绑定（见 rebindProxyPort），不需要重启 dsh 或控制台。
+	// 保存后立即同步监听（见 applyProxyListen），不需要重启 dsh 或控制台。
 	ProxyPort int `json:"proxyPort"`
+	// ProxyPortEnabled 是设置页「端口访问」开关（默认关闭）：打开时 harness 才监听
+	// TCP 反代端口（ProxyPort，仅 IPv4 通配 0.0.0.0），对外提供 dsh 界面的根挂载；
+	// 关闭时不监听任何 TCP 端口，只经控制台入口（admin socket）下的 /dsh 子路径
+	// 挂载提供 dsh 界面。默认关闭是为了不让反代/管理入口在公网 IPv6 上被直接暴露
+	// （审核要求，见 startProxy 的 tcp4 绑定）。保存后即时生效（applyProxyListen）。
+	ProxyPortEnabled bool `json:"proxyPortEnabled"`
 	// ProxyEnabled 是设置页「代理dsh」开关：只影响 dsh 进程自身的出网环境变量
 	// （见 dsh.go 的 buildEnv）。控制台自身的版本检测与 dsh 版本安装、插件安装都
 	// 直连各自的数据源，不走这个代理。
@@ -257,6 +263,7 @@ func defaultConfig() AppConfig {
 		ProxyPort:    defaultProxyPort,
 		ProxyEnabled: proxyEnabled,
 		ProxyAddr:    envOr("proxy_addr", "http://127.0.0.1:7890"),
+		// ProxyPortEnabled 留零值 false：设置页「端口访问」默认关闭。
 		// npm 镜像源默认阿里云（见 server.go 的 npmMirror / npmRegistryDefault）。
 		NpmRegistry: npmRegistryDefault,
 		// 默认把该源注入 dsh（见 AppConfig.NpmEnvEnabled）：没有 .npmrc 的机器上
@@ -498,8 +505,9 @@ func GetConfig() AppConfig {
 }
 
 // SaveConfig persists the config to disk (atomic write) and updates memory.
-// 注意：反代端口（ProxyPort）由本配置保存，但它不是 dsh 自己绑定的端口 ——
-// 端口值写完内存后需要调用方重新绑定监听（见 admin.go 的 rebindProxyPort）。
+// 注意：反代端口（ProxyPort）与「端口访问」开关（ProxyPortEnabled）由本配置保存，
+// 但它们不是 dsh 自己绑定的端口 —— 值写完内存后需要调用方同步监听
+// （见 admin.go 的 applyProxyListen）。
 //
 // 并发正确性（两个调用点：保存设置 / 切换 dsh 版本，彼此可能重叠）：
 //   - 序列化必须在 cfgLock 内、针对**本次的 next** 完成，不能解锁后再读全局 cfg ——

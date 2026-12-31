@@ -230,10 +230,12 @@ func main() {
 	// 反代在 dsh 启动之前就开始监听：控制台启动期间访问反代端口不再是“无响应”，
 	// 而是先走登录鉴权、再看带阶段的等待页，dsh 完成启动（含换取凭据、安装依赖）
 	// 后等待页自动跳转。放行门禁见 reverseProxy.state()。
-	// 监听端口取自持久化配置（AppConfig.ProxyPort，默认 3079），绑定失败不致命：
-	// 控制台（admin socket）与 Unix Socket 挂载照常提供，仅这条 TCP 监听缺席。
-	if err := startProxy(cfg.ProxyPort, auth, dsh, boot, admin); err != nil {
-		logError("reverse proxy listen on :%d failed: %v", cfg.ProxyPort, err)
+	// 仅在设置页「端口访问」开关（AppConfig.ProxyPortEnabled，默认关闭）打开时监听
+	// TCP 反代端口；关闭时只经控制台入口（admin socket）下的 /dsh 子路径挂载提供
+	// dsh 界面，不监听任何 TCP 端口。监听端口取自持久化配置（AppConfig.ProxyPort，
+	// 默认 3079），绑定失败不致命：控制台照常提供，仅这条 TCP 监听缺席。
+	if err := startProxyIfEnabled(cfg, auth, dsh, boot, admin); err != nil {
+		logError("reverse proxy listen on 0.0.0.0:%d failed: %v", cfg.ProxyPort, err)
 	}
 
 	// 所有核心服务已启动，现在处理 dsh 和 node-pty 安装
@@ -420,15 +422,27 @@ var (
 	proxyMu     sync.Mutex
 )
 
+// startProxyIfEnabled 按「端口访问」开关（AppConfig.ProxyPortEnabled，默认关闭）
+// 决定启动时是否监听反代 TCP 端口；关闭时返回 nil，不监听任何 TCP 端口。
+func startProxyIfEnabled(cfg AppConfig, auth *Auth, dsh *DshManager, boot *bootState, account *AdminMux) error {
+	if !cfg.ProxyPortEnabled {
+		return nil
+	}
+	return startProxy(cfg.ProxyPort, auth, dsh, boot, account)
+}
+
 // startProxy 绑定并启动反代的 TCP 监听（根挂载，端口见 AppConfig.ProxyPort）。
 //
 // 与旧实现的区别：监听在这里**同步绑定**，绑定失败（端口被占用、无权限）直接返回
 // 错误而不是只在 goroutine 里记日志 —— 设置页切换端口时需要先确认新端口可用，
-// 失败就必须保持旧监听不动（见 admin.go 的 applyProxyPortChange）。
+// 失败就必须保持旧监听不动（见 admin.go 的 applyProxyListen）。
 // 切换成功后旧监听随即关闭，端口改动无需重启控制台（进程退出时由操作系统回收）。
 func startProxy(port int, auth *Auth, dsh *DshManager, boot *bootState, account *AdminMux) error {
-	addr := ":" + strconv.Itoa(port)
-	ln, err := netListen("tcp", addr)
+	// 仅绑定 IPv4 通配（0.0.0.0）：net.Listen("tcp", ":port") 在 Linux 上会得到
+	// [::]:port 双栈套接字（bindv6only=0），把反代/管理入口直接暴露到公网 IPv6。
+	// 端口访问只在 IPv4 上开放。
+	addr := "0.0.0.0:" + strconv.Itoa(port)
+	ln, err := netListen("tcp4", addr)
 	if err != nil {
 		return err
 	}
@@ -450,23 +464,49 @@ func startProxy(port int, auth *Auth, dsh *DshManager, boot *bootState, account 
 	return nil
 }
 
+// proxyListening 报告反代 TCP 监听当前是否存在（「端口访问」开关的状态判据）。
+func proxyListening() bool {
+	proxyMu.Lock()
+	defer proxyMu.Unlock()
+	return proxyLn != nil
+}
+
+// stopProxy 关闭当前的反代 TCP 监听（「端口访问」开关关闭时调用），返回是否确有
+// 监听被关闭。控制台入口下的 /dsh 子路径挂载走 admin socket，不受影响。
+func stopProxy() bool {
+	proxyMu.Lock()
+	srv, ln := proxyServer, proxyLn
+	proxyServer, proxyLn = nil, nil
+	proxyMu.Unlock()
+	if srv == nil && ln == nil {
+		return false
+	}
+	closeProxyListener(srv, ln)
+	return true
+}
+
 // closeProxyListener 关闭一条已被替换下来的反代监听（端口切换时由 startProxy
-// 传入旧值）。
+// 传入旧值，或「端口访问」关闭时由 stopProxy 传入当前值）。
+//
+// 只同步关闭监听（立刻不再接受新连接、端口即刻释放），在途请求的优雅关闭放到
+// 后台：触发关闭的保存请求本身可能正走这条反代线，同步 Shutdown 会等它自己，
+// 卡满 2 秒超时并把响应掐断。
 func closeProxyListener(srv *http.Server, ln net.Listener) {
 	if srv == nil && ln == nil {
 		return
 	}
-	// 先关监听让 Serve 立刻返回，再优雅关闭在途请求（等待页是短连接，不会久留）。
 	if ln != nil {
 		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-			logError("close old proxy listener: %v", err)
+			logError("close proxy listener: %v", err)
 		}
 	}
 	if srv != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, context.DeadlineExceeded) {
-			logError("shutdown old proxy server: %v", err)
-		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, context.DeadlineExceeded) {
+				logError("shutdown proxy server: %v", err)
+			}
+		}()
 	}
 }

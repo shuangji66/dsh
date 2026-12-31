@@ -30,7 +30,7 @@ type AdminMux struct {
 	sessions *SessionManager
 	spa      http.Handler
 	// boot 是启动阶段状态机：反代用它决定等待页/放行，设置页切换反代端口时
-	// 重建监听也要复用它（见 rebindProxyPort）。
+	// 重建监听也要复用它（见 applyProxyListen）。
 	boot *bootState
 	// crypt 是快捷指令命令内容、自定义环境变量（dsh-env.json）与账号库的落盘加密器
 	// （AES-256-GCM，见 secret.go）。
@@ -495,10 +495,23 @@ type saveSettingsReq struct {
 }
 
 func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
-	var req saveSettingsReq
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil || req.Config == nil {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
 		writeErrU(w, http.StatusBadRequest, "err_config_format", "配置格式错误")
 		return
+	}
+	var req saveSettingsReq
+	if err := json.Unmarshal(body, &req); err != nil || req.Config == nil {
+		writeErrU(w, http.StatusBadRequest, "err_config_format", "配置格式错误")
+		return
+	}
+	// 「端口访问」开关（proxyPortEnabled）：字段缺失（旧前端缓存提交的配置）按「未修改」
+	// 处理，沿用已存开关 —— 不能因为一次无关的保存把已经打开的端口访问关掉。
+	var envelope struct {
+		Config json.RawMessage `json:"config"`
+	}
+	if json.Unmarshal(body, &envelope) == nil && !hasJSONField(envelope.Config, "proxyPortEnabled") {
+		req.Config.ProxyPortEnabled = GetConfig().ProxyPortEnabled
 	}
 	// 密码处理（dangerous data-loss 场景，必须分清「没改」与「清空」）：
 	//   - password 为空串 = 未修改（旧前端、清空输入框、只改别的开关都走这一支），
@@ -599,7 +612,7 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// 自定义环境变量：从「关」切到「开」时先把变量文件读一遍。读不出来就整次拒绝 ——
 	// 否则保存会成功、dsh 启动时却静默跳过（用户只看到开关是开的、变量没生效）。
-	// 放在 rebindProxyPort 之前：拒绝保存时不能已经把反代端口换掉了。
+	// 放在 applyProxyListen 之前：拒绝保存时不能已经把反代端口换掉了。
 	if req.Config.DshEnvEnabled && !GetConfig().DshEnvEnabled {
 		if _, err := loadDshEnv(dshEnvPath(m.renv), m.crypt); err != nil {
 			writeErrU(w, http.StatusInternalServerError, "err_dsh_env_load_failed",
@@ -607,9 +620,10 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// 反代端口变动需要即时重绑监听（反代是本进程自己的监听，不像 dsh 端口那样必须
-	// 停 dsh 才能改）。绑定失败直接拒绝保存，此时配置与旧监听都保持原样。
-	if err := m.rebindProxyPort(req.Config.ProxyPort); err != nil {
+	// 「端口访问」开关与反代端口变动需要即时同步监听（反代是本进程自己的监听，
+	// 不像 dsh 端口那样必须停 dsh 才能改）。打开时绑定失败直接拒绝保存，此时配置
+	// 与旧监听都保持原样；关闭时立即停止监听。
+	if err := m.applyProxyListen(req.Config.ProxyPortEnabled, req.Config.ProxyPort); err != nil {
 		writeErrFrom(w, err, http.StatusBadRequest)
 		return
 	}
@@ -633,25 +647,38 @@ func (m *AdminMux) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "locked": locked, "config": saved, "hasPassword": hasPassword})
 }
 
-// rebindProxyPort 把反代的 TCP 监听（根挂载）切换到 port。
+// applyProxyListen 按设置页的「端口访问」开关（enabled）与端口（port）同步反代的
+// TCP 监听（根挂载，仅 IPv4 通配 0.0.0.0）：
+//   - 关闭：停掉现有监听（没有监听时是空操作），控制台入口下的 /dsh 子路径挂载照常；
+//   - 打开且已在监听同一端口：不做任何事；
+//   - 打开（或换端口）：**先绑定新端口**再关闭旧监听 —— 占用/无权限等问题会在
+//     startProxy 里同步暴露，调用方据此拒绝保存，旧监听仍在服务，端口不会出现
+//     “配置改了但没人监听”的空窗。成功切换不需要重启控制台，也不需要动 dsh。
 //
-// 端口未变时不做任何事。改动时**先绑定新端口**再关闭旧监听：占用/无权限等问题会在
-// startProxy 里同步暴露，调用方据此拒绝保存，旧监听仍在服务，端口不会出现“配置改了
-// 但没人监听”的空窗。成功切换不需要重启控制台，也不需要动 dsh。
-//
-// 注意：本函数只切监听，不写配置 —— 配置由 handleSaveSettings 在重绑成功后统一保存，
+// 注意：本函数只切监听，不写配置 —— 配置由 handleSaveSettings 在成功后统一保存，
 // 保证失败路径（保存出错）不会留下“监听变了但磁盘没变”的顺序歧义：此时内存与实际
-// 监听一致（SaveConfig 先更新内存再落盘），最坏只是下次启动回退到磁盘上的旧端口。
-func (m *AdminMux) rebindProxyPort(port int) error {
+// 监听一致（SaveConfig 先更新内存再落盘），最坏只是下次启动回退到磁盘上的旧配置。
+func (m *AdminMux) applyProxyListen(enabled bool, port int) error {
+	if !enabled {
+		if stopProxy() {
+			logInfo("[proxy] reverse proxy listening disabled")
+		}
+		return nil
+	}
 	old := GetConfig().ProxyPort
-	if port == old {
+	wasListening := proxyListening()
+	if wasListening && port == old {
 		return nil
 	}
 	if err := startProxy(port, m.auth, m.dsh, m.boot, m); err != nil {
 		// 失败原因拼进 detail（界面由 code 翻译），日志里只出现英文消息本身。
 		return uiErr("err_proxy_port_bind_failed", "反代端口 %d 监听失败: %s", "port", strconv.Itoa(port), "detail", err.Error())
 	}
-	logInfo("[proxy] reverse proxy port switched %d -> %d", old, port)
+	if wasListening {
+		logInfo("[proxy] reverse proxy port switched %d -> %d", old, port)
+	} else {
+		logInfo("[proxy] reverse proxy listening enabled on 0.0.0.0:%d", port)
+	}
 	return nil
 }
 

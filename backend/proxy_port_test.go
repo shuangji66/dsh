@@ -22,11 +22,7 @@ import (
 
 // closeCurrentProxy 关闭当前进程持有的 TCP 反代监听，供用例收尾。
 func closeCurrentProxy() {
-	proxyMu.Lock()
-	srv, ln := proxyServer, proxyLn
-	proxyServer, proxyLn = nil, nil
-	proxyMu.Unlock()
-	closeProxyListener(srv, ln)
+	stopProxy()
 }
 
 // proxyPortDialable 判断本机某端口是否可连（用于确认监听已建立/已关闭）。
@@ -134,6 +130,7 @@ func TestSaveSettingsProxyPortRebind(t *testing.T) {
 	cfg := defaultConfig()
 	cfg.DshPort = dshPort
 	cfg.ProxyPort = oldPort
+	cfg.ProxyPortEnabled = true
 	initConfig(&cfg)
 
 	renv := &RuntimeEnv{ConfigFile: filepath.Join(t.TempDir(), "config.json")}
@@ -211,5 +208,118 @@ func TestSaveSettingsProxyPortRebind(t *testing.T) {
 	}
 	if onDisk.ProxyPort != newPort {
 		t.Fatalf("落盘端口 = %d, want %d", onDisk.ProxyPort, newPort)
+	}
+}
+
+// 「端口访问」开关（AppConfig.ProxyPortEnabled）：
+//   - 默认关闭：启动时不监听任何 TCP 端口（旧配置缺字段同样按关闭处理）；
+//   - 打开：保存后立即监听，且只绑定 IPv4 通配 0.0.0.0（不是 [::] 双栈），
+//     不接受 IPv6 连接；
+//   - 关闭：保存后立即停止监听；
+//   - 旧前端提交的配置不含 proxyPortEnabled 字段时沿用已存开关，不误关监听。
+func TestProxyPortEnabledSwitchAndIPv4Only(t *testing.T) {
+	prev := GetConfig()
+	t.Cleanup(func() {
+		closeCurrentProxy()
+		initConfig(&prev)
+	})
+
+	if defaultConfig().ProxyPortEnabled {
+		t.Fatalf("defaultConfig().ProxyPortEnabled = true, want false")
+	}
+	legacy := filepath.Join(t.TempDir(), "legacy.json")
+	if err := os.WriteFile(legacy, []byte(`{"dshPort":13080,"proxyPort":3079}`), 0o600); err != nil {
+		t.Fatalf("写入旧配置失败: %v", err)
+	}
+	if LoadConfig(&RuntimeEnv{ConfigFile: legacy}).ProxyPortEnabled {
+		t.Fatalf("旧配置缺少 proxyPortEnabled 时应默认关闭")
+	}
+
+	dsh := newTestDshManager(t.TempDir(), "")
+	dshPort := closedPort(t)
+	port := closedPort(t)
+	cfg := defaultConfig()
+	cfg.DshPort = dshPort
+	cfg.ProxyPort = port
+	initConfig(&cfg)
+
+	renv := &RuntimeEnv{ConfigFile: filepath.Join(t.TempDir(), "config.json")}
+	boot := newBootState()
+	auth := NewAuth()
+	// 默认关闭：启动时不监听，端口不可连。
+	if err := startProxyIfEnabled(GetConfig(), auth, dsh, boot, nil); err != nil {
+		t.Fatalf("关闭端口访问时启动不应报错: %v", err)
+	}
+	if proxyListening() || proxyPortDialable(port) {
+		t.Fatalf("端口访问默认关闭时不应监听 :%d", port)
+	}
+
+	m := &AdminMux{renv: renv, dsh: dsh, auth: auth, boot: boot}
+
+	// 打开：保存成功后立即监听，且只绑 IPv4 通配（0.0.0.0），不是 [::] 双栈。
+	code, resp := saveProxySettings(t, m, func(c *AppConfig) { c.ProxyPortEnabled = true })
+	if code != http.StatusOK {
+		t.Fatalf("打开端口访问的状态 = %d, want 200 (%v)", code, resp)
+	}
+	if !proxyPortDialable(port) {
+		t.Fatalf("打开端口访问后 :%d 应可连", port)
+	}
+	proxyMu.Lock()
+	ln := proxyLn
+	proxyMu.Unlock()
+	if ln == nil {
+		t.Fatalf("打开端口访问后应存在监听")
+	}
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok || !addr.IP.Equal(net.IPv4zero) {
+		t.Fatalf("反代监听地址 = %v, want 0.0.0.0 (仅 IPv4)", ln.Addr())
+	}
+	if conn, err := net.DialTimeout("tcp6", "[::1]:"+strconv.Itoa(port), 300*time.Millisecond); err == nil {
+		_ = conn.Close()
+		t.Fatalf("反代端口 :%d 不应接受 IPv6 连接", port)
+	}
+
+	// 旧前端（不带 proxyPortEnabled 字段）提交其他设置：沿用已存开关，不关闭监听。
+	cfgMap := map[string]interface{}{}
+	b, err := json.Marshal(GetConfig())
+	if err != nil {
+		t.Fatalf("序列化配置失败: %v", err)
+	}
+	if err := json.Unmarshal(b, &cfgMap); err != nil {
+		t.Fatalf("解析配置失败: %v", err)
+	}
+	delete(cfgMap, "proxyPortEnabled")
+	body, err := json.Marshal(map[string]interface{}{"config": cfgMap})
+	if err != nil {
+		t.Fatalf("序列化请求失败: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(string(body)))
+	rec := httptest.NewRecorder()
+	m.handleSaveSettings(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("旧前端提交状态 = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	if !GetConfig().ProxyPortEnabled || !proxyPortDialable(port) {
+		t.Fatalf("旧前端未提交开关时不应关闭端口访问")
+	}
+
+	// 关闭：保存后立即停止监听。
+	code, resp = saveProxySettings(t, m, func(c *AppConfig) { c.ProxyPortEnabled = false })
+	if code != http.StatusOK {
+		t.Fatalf("关闭端口访问的状态 = %d, want 200 (%v)", code, resp)
+	}
+	if proxyListening() || proxyPortDialable(port) {
+		t.Fatalf("关闭端口访问后 :%d 不应再监听", port)
+	}
+	data, err := os.ReadFile(renv.ConfigFile)
+	if err != nil {
+		t.Fatalf("读取配置失败: %v", err)
+	}
+	var onDisk AppConfig
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatalf("解析配置失败: %v", err)
+	}
+	if onDisk.ProxyPortEnabled {
+		t.Fatalf("落盘 proxyPortEnabled = true, want false")
 	}
 }

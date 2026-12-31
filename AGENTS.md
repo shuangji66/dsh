@@ -64,7 +64,12 @@
 - `config.go` — `AppConfig`（前端可改，含反代端口 `ProxyPort`）与 `RuntimeEnv`（环境变量）。
   `AppConfig.DshVersion` 是**当前选中的 dsh 版本**（`${TRIM_PKGVAR}/server/` 下的目录名，
   空 = 未安装）：由概览页的版本列表写入，设置页不暴露；这是全应用唯一的 dsh 版本来源。
-  **反代端口是持久化配置项**（`proxyPort`，默认 `3079`），不再读 `PROXY_PORT`。
+  **反代端口是持久化配置项**（`proxyPort`，默认 `3079`），不再读 `PROXY_PORT`；
+  **「端口访问」开关 `proxyPortEnabled` 默认关闭**（`proxyPortEnabled: false`）：关闭时
+  不监听任何 TCP 端口，只经控制台入口下的 `/dsh` 子路径挂载提供 dsh 界面；打开时
+  `startProxy` 只绑定 IPv4 通配 `0.0.0.0`（`net.Listen("tcp4", …)`，绝不用 `"tcp"` +
+  `":port"` —— 那会得到 `[::]` 双栈并把入口暴露到公网 IPv6，平台审核会拒）。保存时由
+  `applyProxyListen` 即时同步监听（旧前端未提交该字段按「未修改」沿用旧值）。
   **手动设置的 node 堆内存上限**（`dshMemLimit`，`dshMemAuto` 关闭时）低于
   `minDshMemLimitMB`（500）会让整次保存被拒（`handleSaveSettings`）；前端同阈值
   （`stores/settings.ts` 的 `MEM_LIMIT_MIN_MB`）红字提示并在 `save()` 里拦截，
@@ -97,7 +102,8 @@
   「剥挂载前缀 → 鉴权路由 → WebSocket → 计算状态 → 登录鉴权 → 账号回调 →
   `/_ready` → 等待页/转发」，放行判定只在 `reverseProxy.state()` 一处；
   等待页（`waitingPageHTML`）轮询 `/_ready` 并自动跳转。
-  反代有**两种挂载**：TCP `proxyPort`（配置项，默认 `3079`）是根挂载（历史行为）；
+  反代有**两种挂载**：TCP `proxyPort`（配置项，默认 `3079`，仅在 `proxyPortEnabled`
+  打开时监听，且仅 IPv4）是根挂载（历史行为）；
   控制台 admin socket 上的 `<AdminBaseURL>/dsh`（默认 `/app/Harness/dsh`）是子路径挂载
   （`AdminMux.dshUI`）——平台网关只看到控制台这一个入口前缀
   （`gatewayPrefix=/app/Harness`、socket `app.sock`），dsh 不再单独注册网关入口，
@@ -496,10 +502,12 @@
      **别让 dsh 派生的 npm/pnpm 写回 `$HOME`**。变量名别按直觉改：npm 读 `npm_config_*`，
      pnpm 的配置只认 `pnpm_config_*`。node-gyp 的 `npm_config_devdir` **不要设** —— npm 11
      对未知配置每次都会打 `Unknown env config "devdir"` 警告（它的缓存放 `$HOME/.cache/node-gyp`）。
-3. **反代端口改动必须“先绑新、再关旧”** —— 它是可持久化的配置项（`AppConfig.ProxyPort`，
-   默认 `3079`，不再读 `PROXY_PORT`），保存时经 `startProxy` 同步绑定新端口：绑定失败
-   （占用/无权限）必须整次拒绝保存且旧监听不动，成功后由 `startProxy` 关闭旧监听；
-   只有 `startProxy` 能改监听，别另起一个监听函数或只在启动时读一次端口。
+3. **反代端口改动必须“先绑新、再关旧”，且默认不监听** —— 端口是可持久化配置项
+   （`AppConfig.ProxyPort`，默认 `3079`，不再读 `PROXY_PORT`），另受「端口访问」开关
+   `AppConfig.ProxyPortEnabled` 控制（**默认关闭**，关闭时不监听任何 TCP 端口）；保存时
+   经 `applyProxyListen` → `startProxy` 同步绑定新端口：绑定失败（占用/无权限）必须整次
+   拒绝保存且旧监听不动，成功后由 `startProxy` 关闭旧监听；关闭开关走 `stopProxy`。
+   只有 `startProxy` 能建监听，且必须 `tcp4` + `0.0.0.0`（不得绑 `[::]` 双栈）。
 4. **PID 感知** —— 涉及 dsh 进程生命周期/状态时，用 `effectivePID()` 而非直接信任
    `m.cmd.Process.Pid`（dsh 会装插件自重启）。
 5. **前端改动必须重编译验证** —— 修改前端后运行构建并刷新确认，别只改文件。

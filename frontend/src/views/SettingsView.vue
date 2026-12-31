@@ -26,6 +26,7 @@ import { icons } from '@/utils/icons'
 //      那个开关本身是即时保存的，见 onNpmEnvToggle）
 //    · dsh 端口（dshPort）—— 保存后落盘；dsh 运行中时该输入框禁用（后端保存时保留旧值）
 //    · 反代监听端口（proxyPort）—— 保存时**即时重绑**监听（绑定失败则整次拒绝保存）
+//    · 端口访问开关（proxyPortEnabled）—— 保存时**即时**开启/停止反代 TCP 监听
 //    · node 堆内存上限（dshMemLimit）—— 保存后落盘；重启 dsh 生效
 //    · 自定义环境变量开关（dshEnvEnabled）—— 保存后落盘；重启 dsh 生效
 //      （变量表本身由弹窗单独加密落盘，见 DshEnvDialog；开关只决定要不要注入）
@@ -257,6 +258,27 @@ const memLimit = computed<number | string>({
             <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_dsh_port_hint') }}</p>
           </div>
 
+          <!-- 端口访问开关（默认关闭）：关闭时不监听任何 TCP 端口，只经控制台入口访问；
+               打开后 harness 监听反代端口（仅 IPv4）供未适配飞牛网关的插件使用，
+               保存后即时生效 -->
+          <div>
+            <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
+              <span class="text-sm text-ink-soft dark:text-[#A6A6AD]">{{ t('settings_proxy_port_enabled') }}</span>
+              <span class="relative inline-flex items-center flex-shrink-0">
+                <input
+                  type="checkbox"
+                  v-model="config.proxyPortEnabled"
+                  class="sr-only peer"
+                  :aria-label="t('settings_proxy_port_enabled')"
+                  @change="onPendingChange"
+                >
+                <span class="w-11 h-6 bg-[#E8E8EC] dark:bg-[#2A2A32] rounded-full peer peer-checked:bg-brand transition-colors"></span>
+                <span class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full transition-transform peer-checked:translate-x-5"></span>
+              </span>
+            </label>
+            <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_proxy_port_enabled_hint') }}</p>
+          </div>
+
           <!-- 反向代理监听端口（外部端口访问）：由 harness 自己监听，保存后即时重绑生效 -->
           <div>
             <label class="block text-sm text-ink-soft dark:text-[#A6A6AD] mb-1.5">{{ t('settings_proxy_port') }}</label>
@@ -267,6 +289,7 @@ const memLimit = computed<number | string>({
               :max="PORT_MAX"
               autocomplete="off"
               class="g-input"
+              :disabled="!config.proxyPortEnabled"
               @change="onPendingChange"
             />
             <p class="text-xs text-ink-faint dark:text-[#8A8A92] mt-1.5">{{ t('settings_proxy_port_hint') }}</p>

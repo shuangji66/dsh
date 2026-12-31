@@ -20,8 +20,8 @@ package main
 // ## 版本线
 //
 // 只装 26.x（dsh 的 engines 要求 `^24.22.3 || >=26.13.1`，26.x 满足）。在线更新只在
-// 26.x 线内挑最新补丁；下载源固定阿里云 nodejs-release 镜像（与 nodejs.org 逐字节
-// 一致），下载后按同目录 SHASUMS256.txt 校验 SHA-256，解包后先跑 `node --version`
+// 26.x 线内挑最新补丁；下载源跟随设置页选中的 npm 镜像源对应的 nodejs 归档镜像
+// （与 nodejs.org/dist 逐字节一致），下载后按同目录 SHASUMS256.txt 校验 SHA-256，解包后先跑 `node --version`
 // 与 npm 自检，全部通过才原子换入版本目录并切换生效版本。
 //
 // 官方 Node.js 26 动态链接 libatomic.so.1，而 x86 最小系统常没装 libatomic1；随二进制
@@ -47,9 +47,22 @@ import (
 	"time"
 )
 
-// nodeMirrorBase 是 Node.js 归档的下载根（阿里云镜像，与 nodejs.org 逐字节一致）。
-// 变量形式便于单测指向 httptest 服务器。
-var nodeMirrorBase = "https://mirrors.aliyun.com/nodejs-release"
+// nodeMirrorBase 仅用于单测覆盖下载根（指向 httptest 服务器）；空串表示跟随设置页
+// 选中的 npm 镜像源（见 nodeDownloadBase）。
+var nodeMirrorBase string
+
+// nodeDownloadBase 返回 Node.js 归档的下载根：与设置页选中的 npm 镜像源同一个云商
+// （npmMirror.NodeDist），**不固定阿里云、也不自动换源**。
+func nodeDownloadBase() string {
+	if b := strings.TrimRight(strings.TrimSpace(nodeMirrorBase), "/"); b != "" {
+		return b
+	}
+	if b := strings.TrimRight(strings.TrimSpace(selectedNpmMirror().NodeDist), "/"); b != "" {
+		return b
+	}
+	// 单测里临时替换 npmMirrors 且未填 NodeDist 时退回官方归档根。
+	return "https://nodejs.org/dist"
+}
 
 const (
 	// nodeSeries 是允许安装/更新的 Node.js 主版本线（26.x）。
@@ -552,7 +565,7 @@ func fetchLatestNode26(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	body, err := fetchBytesLimited(ctx, nodeMirrorBase+"/index.json", nodeMaxIndexBytes)
+	body, err := fetchBytesLimited(ctx, nodeDownloadBase()+"/index.json", nodeMaxIndexBytes)
 	if err != nil {
 		return "", fmt.Errorf("read node index: %w", err)
 	}
@@ -839,10 +852,11 @@ func (m *NodeRuntimeManager) doInstall(ctx context.Context, version, action stri
 		return uiErr("err_node_unsupported", "Managed Node.js runtime is not supported on this platform")
 	}
 	filename := fmt.Sprintf("node-v%s-linux-%s.tar.gz", version, arch)
-	archiveURL := fmt.Sprintf("%s/v%s/%s", nodeMirrorBase, version, filename)
+	mirrorBase := nodeDownloadBase()
+	archiveURL := fmt.Sprintf("%s/v%s/%s", mirrorBase, version, filename)
 
 	// 1. 摘要：同目录 SHASUMS256.txt（与归档同一镜像）。
-	checksumURL := fmt.Sprintf("%s/v%s/SHASUMS256.txt", nodeMirrorBase, version)
+	checksumURL := fmt.Sprintf("%s/v%s/SHASUMS256.txt", mirrorBase, version)
 	sumBody, err := fetchBytesLimited(ctx, checksumURL, nodeMaxChecksumBytes)
 	if err != nil {
 		return uiErr("err_node_checksum_fetch", "Failed to fetch Node.js %s checksum: %s", "version", version, "detail", err.Error())

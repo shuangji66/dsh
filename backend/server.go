@@ -82,9 +82,10 @@ const (
 // 为什么错误链也用 Slug 而不是中文名：这些错误会被 `logError(..., err)` 原样打进日志
 // （插件市场操作失败那条就是），中文名一旦混进去，日志里就又出现了中文镜像名。
 type npmMirror struct {
-	Name string // 显示名（仅界面）
-	Slug string // 日志/错误链里的英文标识，同时是配置项 npmRegistry 的取值（aliyun / tencent / huawei / npmjs）
-	URL  string // registry 地址（不带尾斜杠）
+	Name     string // 显示名（仅界面）
+	Slug     string // 日志/错误链里的英文标识，同时是配置项 npmRegistry 的取值（aliyun / tencent / huawei / npmjs）
+	URL      string // registry 地址（不带尾斜杠）
+	NodeDist string // Node.js 归档根（同云商的 nodejs 镜像，与 nodejs.org/dist 逐字节一致；不带尾斜杠）
 }
 
 // mirrorLogName 返回该镜像源在日志/错误链里的英文标识：优先 Slug，Slug 为空时退回
@@ -110,10 +111,10 @@ const npmRegistryDefault = "aliyun"
 //
 // 顺序只影响界面下拉框的排列（阿里云 → 腾讯云 → 华为云 → 官方源）。
 var npmMirrors = []npmMirror{
-	{Name: "阿里云", Slug: "aliyun", URL: "https://registry.npmmirror.com"},
-	{Name: "腾讯云", Slug: "tencent", URL: "https://mirrors.cloud.tencent.com/npm"},
-	{Name: "华为云", Slug: "huawei", URL: "https://repo.huaweicloud.com/repository/npm"},
-	{Name: "官方源", Slug: "npmjs", URL: "https://registry.npmjs.org"},
+	{Name: "阿里云", Slug: "aliyun", URL: "https://registry.npmmirror.com", NodeDist: "https://mirrors.aliyun.com/nodejs-release"},
+	{Name: "腾讯云", Slug: "tencent", URL: "https://mirrors.cloud.tencent.com/npm", NodeDist: "https://mirrors.cloud.tencent.com/nodejs-release"},
+	{Name: "华为云", Slug: "huawei", URL: "https://repo.huaweicloud.com/repository/npm", NodeDist: "https://repo.huaweicloud.com/nodejs"},
+	{Name: "官方源", Slug: "npmjs", URL: "https://registry.npmjs.org", NodeDist: "https://nodejs.org/dist"},
 }
 
 // validNpmRegistry 判断一个配置值是否是已知镜像源的 Slug。
@@ -148,7 +149,7 @@ func selectedNpmMirror() npmMirror {
 	if len(npmMirrors) > 0 {
 		return npmMirrors[0]
 	}
-	return npmMirror{Name: "官方源", Slug: "npmjs", URL: "https://registry.npmjs.org"}
+	return npmMirror{Name: "官方源", Slug: "npmjs", URL: "https://registry.npmjs.org", NodeDist: "https://nodejs.org/dist"}
 }
 
 // mirrorLogNames 返回全部镜像源的日志标识（英文，逗号分隔）。

@@ -78,6 +78,80 @@ func TestFetchLatestNode26PicksHighest(t *testing.T) {
 	}
 }
 
+// 托管 Node.js 的下载根必须跟随设置页选中的 npm 镜像源，而不是写死阿里云。
+func TestNodeDownloadBaseFollowsSelectedNpmMirror(t *testing.T) {
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg) })
+	prevBase := nodeMirrorBase
+	t.Cleanup(func() { nodeMirrorBase = prevBase })
+	nodeMirrorBase = ""
+
+	seen := map[string]bool{}
+	for _, m := range npmMirrors {
+		cfg := GetConfig()
+		cfg.NpmRegistry = m.Slug
+		initConfig(&cfg)
+		got := nodeDownloadBase()
+		if got == "" || got != m.NodeDist {
+			t.Fatalf("npmRegistry=%q 时 Node.js 下载根 = %q, want %q", m.Slug, got, m.NodeDist)
+		}
+		if seen[got] {
+			t.Fatalf("镜像源 %q 的 Node.js 下载根与其他源重复: %q", m.Slug, got)
+		}
+		seen[got] = true
+	}
+
+	// 单测覆盖值优先（httptest 服务器），尾斜杠会被去掉。
+	nodeMirrorBase = "http://127.0.0.1:1/node/"
+	if got := nodeDownloadBase(); got != "http://127.0.0.1:1/node" {
+		t.Fatalf("单测覆盖值应优先且去掉尾斜杠，实得 %q", got)
+	}
+}
+
+// fetchLatestNode26 必须向选中的镜像源（NodeDist）发请求，而不是固定阿里云。
+func TestFetchLatestNode26UsesSelectedMirror(t *testing.T) {
+	arch, err := nodeArchName()
+	if err != nil {
+		t.Skipf("不支持的架构: %v", err)
+	}
+	prevCfg := GetConfig()
+	t.Cleanup(func() { initConfig(&prevCfg) })
+	prevMirrors := npmMirrors
+	t.Cleanup(func() { npmMirrors = prevMirrors })
+	prevBase := nodeMirrorBase
+	t.Cleanup(func() { nodeMirrorBase = prevBase })
+	nodeMirrorBase = ""
+
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.json" {
+			http.NotFound(w, r)
+			return
+		}
+		hit = true
+		json.NewEncoder(w).Encode([]map[string]any{
+			{"version": "v26.15.1", "files": []string{"linux-" + arch}},
+		})
+	}))
+	defer srv.Close()
+
+	npmMirrors = []npmMirror{{Name: "测试源", Slug: "test", URL: "https://registry.example.test", NodeDist: srv.URL}}
+	cfg := GetConfig()
+	cfg.NpmRegistry = "test"
+	initConfig(&cfg)
+
+	got, err := fetchLatestNode26(context.Background())
+	if err != nil {
+		t.Fatalf("fetchLatestNode26: %v", err)
+	}
+	if !hit {
+		t.Fatal("fetchLatestNode26 没有请求选中镜像源的 NodeDist")
+	}
+	if got != "26.15.1" {
+		t.Fatalf("fetchLatestNode26 = %q, want 26.15.1", got)
+	}
+}
+
 // fakeNodeArchive 生成一份最小可用的 Node.js 归档（顶层目录 + bin/node + bin/npm + npm-cli.js）。
 func fakeNodeArchive(t *testing.T, version string) []byte {
 	t.Helper()

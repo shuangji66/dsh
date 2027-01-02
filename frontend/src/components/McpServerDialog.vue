@@ -216,7 +216,9 @@ function submit() {
           <DialogCloseButton :label="t('dialog_close')" :disabled="props.busy" @close="close" />
           <h3 class="g-dialog-title mb-4">{{ props.server ? t('mcp_edit_title') : t('mcp_add_title') }}</h3>
 
-          <div class="flex-1 min-h-0 overflow-y-auto pr-4">
+          <!-- 滚动条贴弹窗右边缘：面板的 p-6 让滚动容器整体内缩了 24px，
+               用 -mr-6 把容器右边拉到面板内边缘（滚动条右对齐），再用 pr-6 保持内容右留白 -->
+          <div class="-mr-6 flex-1 min-h-0 overflow-y-auto pr-6">
             <label class="block mb-1 text-sm font-medium text-ink dark:text-white">{{ t('mcp_name') }}</label>
             <input
               v-model="name"

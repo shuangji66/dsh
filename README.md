@@ -354,8 +354,8 @@ fpk 的 `ui/config` 里两个 entry 都指同一入口（示例）：
 的网关短 token 不会像默认入口那样被 portal 的 `/app/token` 续期；几小时后第一次导航
 仍会被 `trim_http_cgi` 以 `200 + 13 字节 "invalid token"` 拒绝 —— 请求到不了
 `app.sock`，控制台无法拦截或重试。清 App 缓存 / 重新登录能让 App 重新取 token，但过
-一段时间仍会复现。dsh 经控制台的「标签页进入」打开时（同源 iframe）复用控制台入口的
-token，不走这条路径。
+一段时间仍会复现。飞牛 Web 桌面端的「标签页进入」指向控制台入口下的 `/dsh/`，复用控制台
+入口的 token，不走这条路径。
 
 **为什么这样就成立**：dsh 0.1.7-alpha.1 起其前端产物全部使用**文档相对路径**
 （`dsh-host-frontend-static` 注入 `<base href="./">`，插件 bundle 引用、`/api`
@@ -498,17 +498,8 @@ dsh **自己没有多账号概念**：账号凭据只有一条固定键（`deeps
 换算在 `backend/admin.go` 的 `fnosEntryURL` 完成，随 `GET /api/settings` 的
 `runtime.fnosEntryURL` 下发；后端拿不到访问地址时前端退回浏览器自身地址
 （`document.baseURI` 的 origin + `runtime.consoleDshURL`）自行换算；两者都拿不到时
-按钮不显示，避免给出指向站点根的错地址。桌面浏览器点击后新标签页打开；飞牛 App 内则用
-全屏 iframe 承载（网关鉴权按入口注入，新 WebView 拿不到控制台入口的凭据）。App 内打开时
-会压入一条同 URL 的历史记录：返回手势/浏览器后退先关掉这层全屏容器回到控制台，而不是
-把用户直接带出应用。
-
-这条历史记录之所以有效，是因为 portal 的返回键（`/appview` 的
-`createAppViewCloseHandler`）在 `history.length > 1` 时调用 `history.back()`，而同源
-iframe 里的 same-document 条目属于 joint session history —— 顶层回退会先弹掉它，并把
-popstate 派发到控制台的 window。注意这个长度是**组件挂载时**读取并闭包捕获的：若 App 把
-`/appview` 当作首个历史条目打开（length=1），返回键会直接 `navigate('/index')`，任何前端
-代码都拦不住 —— 那种情况需要页面内的关闭入口，不能只依赖宿主返回。
+按钮不显示，避免给出指向站点根的错地址。该入口只在飞牛 Web 桌面端显示（宿主 iframe 内
+且非独立 Web），点击后在新标签页打开独立页面；飞牛 App 内不显示入口。
 
 ---
 

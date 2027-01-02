@@ -58,92 +58,18 @@ async function detectFnosWebHost() {
 }
 const showDshEntry = computed(() => !!fnosEntry.value && isFnosWebHost.value)
 
-// 「标签页进入」：桌面浏览器新标签页打开；飞牛 App 内用全屏 iframe 承载 dsh。
-//
-// 历史原因：早先 dsh 是**独立的网关入口**（另一个 gatewayPrefix + dsh.sock），
-// App 的网关鉴权按入口（gatewayPrefix）注入，控制台入口的凭据带不过去 ——
-// window.open 新建的 WebView 首个导航、以及同窗口 location.assign 都会被
-// trim_http_cgi 以 `200 + 13 字节 "invalid token"` 拒绝（实测）。
-//
-// 现在 dsh 已收进控制台入口之下的 /dsh/（由控制台的 app.sock 反代到 dsh，见
-// backend/admin.go 的 dshUI），跨入口问题从结构上消失；但 App 内仍保留 iframe
-// 承载：它留在控制台这个 WebView / 请求栈里，返回手势、重试面板与历史记录都好
-// 处理。若之后实测 App 内新标签页已能直接打开，可再简化这条路径。
-// 如果网关仍然拒绝（iframe 里出现 13 字节错误页），只显示一个全屏的重试面板。
-const entryFrameVisible = ref(false)
-const entryFrameUrl = ref('')
-const entryFrameError = ref(false)
-const entryFrameKey = ref(0)
-// 打开覆盖层时压入一条同 URL 的历史记录，返回手势/浏览器后退会把它弹掉 ——
-// 我们据此关闭覆盖层、回到控制台（而不是被 App 的返回手势直接带出控制台）。
-//
-// 飞牛 App / 桌面上的这一页是 portal 的 `/appview?anchor=…`（同一个文档里用 iframe 承载
-// 控制台），返回键的逻辑是「**挂载时**读一次 window.history.length，>1 就 history.back()，
-// 否则 navigate('/index')」（appview 的 createAppViewCloseHandler）。所以：
-//   - 这里 pushState 的是控制台自己的 window（= portal 里那个 iframe）。同源 iframe 的
-//     same-document 条目属于 joint session history：顶层 history.back() 会先把它弹掉，
-//     popstate 派发给我们这个 window，正好用来关覆盖层；再返回一次才回应用列表。
-//   - 那一次读数是闭包捕获的，之后再 pushState 也改不了它：若 App 把 `/appview` 当首个
-//     历史条目打开（length=1），返回键会直接 navigate('/index')，前端无从拦截。正常从
-//     应用列表点进来时 length ≥ 2，走的才是 history.back()。
-// App.vue 里那条「后退不切子页面」的守卫在 URL 未变时只是 replace 同一地址，不冲突。
-// dsh 内部自己的前进/后退发生在 iframe 的历史里（popstate 派发给 iframe 的 window），
-// 因此不会提前关掉覆盖层。
-let entryHistoryPushed = false
-
-function closeEntryFrame() {
-  entryFrameVisible.value = false
-  entryFrameError.value = false
-  entryFrameUrl.value = ''
-  entryHistoryPushed = false
-}
-
-function onEntryPopState() {
-  if (!entryFrameVisible.value) return
-  closeEntryFrame()
-}
-
 function normalizeEntryURL(url: string): string {
   const u = url.trim()
   if (!u) return ''
   return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u) ? u : 'http://' + u
 }
 
+// 「标签页进入」：在飞牛 Web 桌面端（宿主 iframe 内）用新标签页打开 dsh。
+// 飞牛 App 不显示该入口（见 showDshEntry），因此这里只有 window.open 一条路径。
 function openDshEntry() {
   const final = normalizeEntryURL(fnosEntry.value)
   if (!final) return
-  if (!isFnosApp()) {
-    window.open(final, '_blank', 'noopener')
-    return
-  }
-  entryFrameUrl.value = final
-  entryFrameError.value = false
-  entryFrameKey.value++
-  if (!entryHistoryPushed) {
-    // 同 URL 压栈：不改变当前页面，只是给返回手势一个「先关覆盖层」的落点。
-    const prevState = typeof history.state === 'object' && history.state ? history.state : {}
-    history.pushState({ ...prevState, harnessDshEntry: true }, '', location.href)
-    entryHistoryPushed = true
-  }
-  entryFrameVisible.value = true
-}
-
-function retryEntryFrame() {
-  entryFrameError.value = false
-  entryFrameKey.value++
-}
-
-function onEntryFrameLoad(ev: Event) {
-  const el = ev.target as HTMLIFrameElement
-  let text: string
-  try {
-    text = (el.contentDocument?.body?.innerText || '').trim()
-  } catch {
-    return // 理论上同源；读不到就不动
-  }
-  if (text === 'invalid token') {
-    entryFrameError.value = true
-  }
+  window.open(final, '_blank', 'noopener')
 }
 
 const visitors = ref<Visitor[]>([])
@@ -167,10 +93,8 @@ const showAccountCard = computed(() => wideLayout.value || accountCardVisible.va
 const lifecycleAction = ref<'stop' | 'restart' | null>(null)
 const lifecycleDialogVisible = ref(false)
 
-// 停止/重启确认弹窗或 App 内的 dsh 全屏容器打开期间锁定页面滚动
-useBodyScrollLock(
-  () => lifecycleDialogVisible.value || entryFrameVisible.value
-)
+// 停止/重启确认弹窗打开期间锁定页面滚动
+useBodyScrollLock(() => lifecycleDialogVisible.value)
 
 // 打开弹窗时顺便查一次「有没有插件操作在跑」：有的话弹窗里多显示一条风险提示
 // （停 dsh 会中断那次安装/卸载，并可能留下陈旧的 profile 写锁，之后插件列表与
@@ -367,7 +291,6 @@ onMounted(() => {
   uptimeTimer = window.setInterval(() => {
     uptimeTick.value = Date.now()
   }, 1000)
-  window.addEventListener('popstate', onEntryPopState)
 })
 
 onBeforeUnmount(() => {
@@ -376,7 +299,6 @@ onBeforeUnmount(() => {
     clearInterval(uptimeTimer)
     uptimeTimer = null
   }
-  window.removeEventListener('popstate', onEntryPopState)
 })
 </script>
 
@@ -473,27 +395,5 @@ onBeforeUnmount(() => {
         {{ lifecycleBusyText }}
       </div>
     </ConfirmDialog>
-
-    <!-- App 内的全屏 dsh 容器：走控制台 WebView 的请求栈，避免新 WebView 的入口凭据缺失。
-         按要求不保留顶栏：没有「在浏览器打开」，也没有返回控制台的按钮。 -->
-    <Teleport to="body">
-      <div v-if="entryFrameVisible" class="fixed inset-0 z-[200] bg-bg dark:bg-[#0B0B0F]">
-        <div v-if="entryFrameError" class="h-full flex items-center justify-center p-6">
-          <div class="g-card p-5 w-full max-w-sm text-center">
-            <p class="text-sm text-ink-soft dark:text-[#A6A6AD] leading-relaxed">{{ t('dsh_enter_blocked') }}</p>
-            <div class="flex items-center justify-center gap-2 mt-4">
-              <button class="g-btn-secondary" @click="retryEntryFrame">{{ t('dsh_enter_retry') }}</button>
-            </div>
-          </div>
-        </div>
-        <iframe
-          v-else
-          :key="entryFrameKey"
-          :src="entryFrameUrl"
-          class="w-full h-full border-0 bg-white dark:bg-[#0B0B0F]"
-          @load="onEntryFrameLoad"
-        ></iframe>
-      </div>
-    </Teleport>
   </div>
 </template>

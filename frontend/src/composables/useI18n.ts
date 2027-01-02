@@ -221,8 +221,6 @@ const zh = {
   overview_dsh_desc: '进程状态与资源占用',
   // 概览页顶栏右侧「标签页进入」按钮（打开当前访问环境下的飞牛入口）
   dsh_enter: '标签页进入',
-  dsh_enter_retry: '重试',
-  dsh_enter_blocked: '网关没有放行 dsh，请重试；仍失败可改用端口模式',
   overview_versions: '部署版本',
   overview_versions_hint: '点击版本号查看更新详情',
   login_list: '登录列表',
@@ -1117,8 +1115,6 @@ const en: Record<keyof typeof zh, string> = {
   overview_dsh_desc: 'Process state and resource usage',
   // "Open in tab" button at the right of the overview page header (opens the fnOS entry for this environment)
   dsh_enter: 'Open in tab',
-  dsh_enter_retry: 'Retry',
-  dsh_enter_blocked: 'The gateway did not authorize dsh. Retry, or use port mode if it persists.',
   overview_versions: 'Deployed versions',
   overview_versions_hint: 'Click a version to see update details',
   login_list: 'Login list',
